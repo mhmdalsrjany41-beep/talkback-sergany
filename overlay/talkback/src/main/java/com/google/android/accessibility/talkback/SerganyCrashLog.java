@@ -14,107 +14,185 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Records the last uncaught exception, and every time the accessibility service was created or
+ * Records every uncaught exception, and every time the accessibility service was loaded, created or
  * connected, in the app own storage, so a phone that will not show a crash can still be asked what
  * happened.
+ *
+ * Nothing in here may throw. A recorder that throws replaces the crash it was recording with its own
+ * failure, which is what happened while the context was taken from attachBaseContext.
  */
 public final class SerganyCrashLog {
 
   private static final String CRASH_FILE = "sergany-crash.txt";
   private static final String SERVICE_FILE = "sergany-service.txt";
 
+  /**
+   * Where the breadcrumb goes when there is no Context yet, as in a static initialiser. The app own
+   * data directory, tried in both the forms Android uses.
+   */
+  private static final String[] DATA_DIRS = {
+    "/data/user/0/com.sergany.talkback/files", "/data/data/com.sergany.talkback/files"
+  };
+
   private SerganyCrashLog() {}
 
   /** Installs the recorder, before anything else in the process runs. */
   public static void install(Context context) {
-    final Context app = context.getApplicationContext();
-    final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
-    Thread.setDefaultUncaughtExceptionHandler(
-        (thread, throwable) -> {
-          record(app, throwable);
-          if (previous != null) {
-            previous.uncaughtException(thread, throwable);
-          }
-        });
+    try {
+      // The context passed to attachBaseContext is the one that works. getApplicationContext()
+      // returns null this early, and a null context here breaks the recorder on the first crash.
+      final Context app = context;
+      final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+      Thread.setDefaultUncaughtExceptionHandler(
+          (thread, throwable) -> {
+            try {
+              record(app, throwable);
+            } catch (Throwable recording) {
+              // Recording must never replace the crash it is recording.
+            }
+            if (previous != null) {
+              previous.uncaughtException(thread, throwable);
+            }
+          });
+    } catch (Throwable ignored) {
+      // A recorder that cannot install is still better than a process that dies installing it.
+    }
   }
 
   private static void record(Context context, Throwable throwable) {
     StringWriter trace = new StringWriter();
     throwable.printStackTrace(new PrintWriter(trace));
     String text =
-        "Android API " + Build.VERSION.SDK_INT + " at " + stamp() + System.lineSeparator() + trace;
-    write(context, CRASH_FILE, text, false);
+        "crash #"
+            + (countCrashes(context) + 1)
+            + " at "
+            + stamp()
+            + " pid="
+            + Process.myPid()
+            + " api="
+            + Build.VERSION.SDK_INT
+            + System.lineSeparator()
+            + trace
+            + System.lineSeparator();
+    write(context.getFilesDir(), CRASH_FILE, text);
+  }
+
+  /** How many times the recorder has written a crash into this app's storage. */
+  public static int countCrashes(Context context) {
+    String text = readFile(context.getFilesDir(), CRASH_FILE);
+    int count = 0;
+    for (String line : text.split("\n")) {
+      if (line.startsWith("crash #")) {
+        count++;
+      }
+    }
+    return count;
   }
 
   /**
    * Appends one line to the service breadcrumb. It lives beside the crash file rather than inside
-   * it, because the crash file is rewritten on every crash and cleared from the screen.
+   * it, because the crash file is cleared from the screen.
    */
   public static void noteServiceEvent(Context context, String what) {
-    String line =
-        stamp()
-            + " uptime="
-            + SystemClock.uptimeMillis()
-            + " pid="
-            + Process.myPid()
-            + ' '
-            + what
-            + System.lineSeparator();
-    write(context.getApplicationContext(), SERVICE_FILE, line, true);
-  }
-
-  private static void write(Context context, String name, String text, boolean append) {
     try {
-      FileWriter writer = new FileWriter(new File(context.getFilesDir(), name), append);
-      try {
-        writer.write(text);
-      } finally {
-        writer.close();
-      }
-    } catch (Exception ignored) {
-      // Recording must never replace the event it is recording.
+      write(context.getFilesDir(), SERVICE_FILE, breadcrumb(what));
+    } catch (Throwable ignored) {
+      // A breadcrumb must never replace the event it records.
     }
   }
 
-  /** Returns the last recorded crash, or an empty string when there is none. */
+  /**
+   * Appends one line to the same breadcrumb with no Context at all, for code that runs before any
+   * Context exists, such as a static initialiser.
+   */
+  public static void noteServiceEventStatic(String what) {
+    for (String dir : DATA_DIRS) {
+      try {
+        write(new File(dir), SERVICE_FILE, breadcrumb(what));
+        return;
+      } catch (Throwable ignored) {
+        // Try the other form of the path.
+      }
+    }
+  }
+
+  private static String breadcrumb(String what) {
+    return stamp()
+        + " uptime="
+        + SystemClock.uptimeMillis()
+        + " pid="
+        + Process.myPid()
+        + ' '
+        + what
+        + System.lineSeparator();
+  }
+
+  private static void write(File dir, String name, String text) {
+    FileWriter writer = null;
+    try {
+      writer = new FileWriter(new File(dir, name), true);
+      writer.write(text);
+    } catch (Throwable ignored) {
+      // Nothing to do: the caller decides whether a failure matters.
+    } finally {
+      if (writer != null) {
+        try {
+          writer.close();
+        } catch (Throwable ignored) {
+          // Closing a file that was never opened.
+        }
+      }
+    }
+  }
+
+  /** Returns every recorded crash, oldest first, or an empty string when there is none. */
   public static String read(Context context) {
-    return readFile(context, CRASH_FILE);
+    return readFile(context.getFilesDir(), CRASH_FILE);
   }
 
   /** Returns the service breadcrumb, oldest line first, or an empty string when there is none. */
   public static String readServiceEvents(Context context) {
-    return readFile(context, SERVICE_FILE);
+    return readFile(context.getFilesDir(), SERVICE_FILE);
   }
 
-  private static String readFile(Context context, String name) {
+  private static String readFile(File dir, String name) {
+    FileInputStream stream = null;
     try {
-      File file = new File(context.getFilesDir(), name);
+      File file = new File(dir, name);
       if (!file.exists()) {
         return "";
       }
       byte[] data = new byte[(int) file.length()];
-      FileInputStream stream = new FileInputStream(file);
-      try {
-        int read = 0;
-        while (read < data.length) {
-          int count = stream.read(data, read, data.length - read);
-          if (count < 0) {
-            break;
-          }
-          read += count;
+      stream = new FileInputStream(file);
+      int read = 0;
+      while (read < data.length) {
+        int count = stream.read(data, read, data.length - read);
+        if (count < 0) {
+          break;
         }
-      } finally {
-        stream.close();
+        read += count;
       }
       return new String(data, "UTF-8");
-    } catch (Exception e) {
+    } catch (Throwable e) {
       return "";
+    } finally {
+      if (stream != null) {
+        try {
+          stream.close();
+        } catch (Throwable ignored) {
+          // Reading failed; nothing to close.
+        }
+      }
     }
   }
 
-  /** Removes the recorded crash. The breadcrumb is kept, because it is the history of the service. */
+  /** Removes the recorded crashes. The breadcrumb is kept, because it is the history of the service. */
   public static void clear(Context context) {
-    new File(context.getFilesDir(), CRASH_FILE).delete();
+    try {
+      new File(context.getFilesDir(), CRASH_FILE).delete();
+    } catch (Throwable ignored) {
+      // Nothing to do.
+    }
   }
 
   private static String stamp() {
