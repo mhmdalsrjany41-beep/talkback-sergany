@@ -3,6 +3,7 @@ package com.google.android.accessibility.talkback;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.ActivityManager.ApplicationExitInfo;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
@@ -12,20 +13,25 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Shows what Android thinks of this app's accessibility service, then the last recorded crash.
  *
  * On Android 11 the system refuses to bind an accessibility service whose app-op is not allowed,
  * and it refuses silently: nothing is logged in the app and the service is never created. The first
- * reading here is that app-op, because it decides whether any further build can help.
+ * readings here are that app-op and the breadcrumb the service leaves behind, because between them
+ * they say whether the service was ever created at all.
  */
 public class SerganyCrashActivity extends Activity {
 
@@ -44,12 +50,14 @@ public class SerganyCrashActivity extends Activity {
   protected void onCreate(Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
 
-    guarded("The app-op that decides whether the service may bind", this::appOpsText);
-    guarded("Our service, as this app names it", this::ownComponentText);
+    guarded("App-op android:bind_accessibility_service", this::bindOpText);
+    guarded("App-op android:access_accessibility", this::accessOpText);
+    guarded("Whether the service was created, and when", this::breadcrumbText);
+    guarded("Why Android last ended this app's process", this::exitReasonsText);
     guarded("enabled_accessibility_services, whole", this::enabledServicesText);
     guarded("accessibility_enabled", this::accessibilityEnabledText);
-    guarded("Services the system says are enabled", this::enabledListText);
     guarded("Services the system says are installed", this::installedListText);
+    guarded("Services the system says are enabled", this::enabledListText);
     guarded("Our service component, as the system has it", this::serviceInfoText);
     guarded("Our services that are running", this::runningText);
     guarded("Device", this::deviceText);
@@ -98,20 +106,29 @@ public class SerganyCrashActivity extends Activity {
     report.append("\n== ").append(title).append(" ==\n").append(body).append('\n');
   }
 
-  private String appOpsText() {
+  private String bindOpText() {
+    return opLine(OP_BIND);
+  }
+
+  private String accessOpText() {
+    return opLine(OP_ACCESS);
+  }
+
+  /**
+   * Reads one app-op for this app. The op is passed as its public string, because the platform has
+   * no public constant for these two; an op this platform does not know throws, and printing that
+   * is what separates "denied" from "not an op here".
+   */
+  private String opLine(String op) {
     AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
     if (ops == null) {
       return "no app ops manager on this device";
     }
-    return opLine(ops, OP_BIND) + "\n" + opLine(ops, OP_ACCESS);
-  }
-
-  private String opLine(AppOpsManager ops, String op) {
     try {
       int mode = ops.checkOpNoThrow(op, Process.myUid(), getPackageName());
-      return op + ": " + mode + " " + modeName(mode);
+      return mode + " " + modeName(mode);
     } catch (IllegalArgumentException e) {
-      return op + ": this platform does not know the op (" + e + ")";
+      return "this platform does not know the op (" + e + ")";
     }
   }
 
@@ -130,12 +147,103 @@ public class SerganyCrashActivity extends Activity {
     }
   }
 
-  private String ownComponentText() {
-    ComponentName component = new ComponentName(getPackageName(), SERVICE_CLASS);
-    return "long form: "
-        + component.flattenToString()
-        + "\nshort form: "
-        + component.flattenToShortString();
+  private String breadcrumbText() {
+    String events = SerganyCrashLog.readServiceEvents(this);
+    if (events.isEmpty()) {
+      return "service created 0 times: no breadcrumb file, so the service has never run";
+    }
+    int created = 0;
+    int connected = 0;
+    String lastCreated = "";
+    for (String line : events.split("\n")) {
+      if (line.endsWith(" created")) {
+        created++;
+        lastCreated = line;
+      } else if (line.endsWith(" connected")) {
+        connected++;
+      }
+    }
+    return "service created "
+        + created
+        + " times, connected "
+        + connected
+        + " times"
+        + (lastCreated.isEmpty() ? "" : "\nlast created: " + lastCreated)
+        + "\nthis process started at uptime "
+        + Process.getStartUptimeMillis()
+        + ", now "
+        + SystemClock.uptimeMillis()
+        + "\nwhole breadcrumb:\n"
+        + events.trim();
+  }
+
+  private String exitReasonsText() {
+    if (Build.VERSION.SDK_INT < 30) {
+      return "exit reasons need API 30; this device is API " + Build.VERSION.SDK_INT;
+    }
+    ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+    if (activityManager == null) {
+      return "no activity manager on this device";
+    }
+    List<ApplicationExitInfo> reasons =
+        activityManager.getHistoricalProcessExitReasons(getPackageName(), 0, 5);
+    if (reasons.isEmpty()) {
+      return "Android has no record of this app's process ending";
+    }
+    StringBuilder out = new StringBuilder();
+    out.append("On API 30 a freezer kill is reported as SIGNALED or OTHER, so read the")
+        .append(" description.\n");
+    for (ApplicationExitInfo info : reasons) {
+      out.append("reason ")
+          .append(info.getReason())
+          .append(' ')
+          .append(reasonName(info.getReason()))
+          .append(", status ")
+          .append(info.getStatus())
+          .append(", at ")
+          .append(stamp(info.getTimestamp()))
+          .append(", description: ")
+          .append(info.getDescription() == null ? "none" : info.getDescription())
+          .append('\n');
+    }
+    return out.toString().trim();
+  }
+
+  private static String reasonName(int reason) {
+    switch (reason) {
+      case ApplicationExitInfo.REASON_EXIT_SELF:
+        return "EXIT_SELF";
+      case ApplicationExitInfo.REASON_SIGNALED:
+        return "SIGNALED";
+      case ApplicationExitInfo.REASON_LOW_MEMORY:
+        return "LOW_MEMORY";
+      case ApplicationExitInfo.REASON_CRASH:
+        return "CRASH";
+      case ApplicationExitInfo.REASON_CRASH_NATIVE:
+        return "CRASH_NATIVE";
+      case ApplicationExitInfo.REASON_ANR:
+        return "ANR";
+      case ApplicationExitInfo.REASON_INITIALIZATION_FAILURE:
+        return "INITIALIZATION_FAILURE";
+      case ApplicationExitInfo.REASON_PERMISSION_CHANGE:
+        return "PERMISSION_CHANGE";
+      case ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE:
+        return "EXCESSIVE_RESOURCE_USAGE";
+      case ApplicationExitInfo.REASON_USER_REQUESTED:
+        return "USER_REQUESTED";
+      case ApplicationExitInfo.REASON_USER_STOPPED:
+        return "USER_STOPPED";
+      case ApplicationExitInfo.REASON_OTHER:
+        return "OTHER";
+      case ApplicationExitInfo.REASON_UNKNOWN:
+        return "UNKNOWN";
+      default:
+        return "unnamed reason";
+    }
+  }
+
+  private static String stamp(long timeMillis) {
+    return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date(timeMillis));
   }
 
   private String enabledServicesText() {
@@ -155,44 +263,31 @@ public class SerganyCrashActivity extends Activity {
     return (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
   }
 
-  private String enabledListText() {
-    AccessibilityManager manager = manager();
-    if (manager == null) {
-      return "no accessibility manager on this device";
-    }
-    StringBuilder out = new StringBuilder();
-    int ours = 0;
-    for (AccessibilityServiceInfo info :
-        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-      ServiceInfo service = serviceOf(info);
-      if (service == null) {
-        continue;
-      }
-      boolean mine = getPackageName().equals(service.packageName);
-      if (mine) {
-        ours++;
-      }
-      out.append(mine ? "ours: " : "")
-          .append(service.packageName)
-          .append('/')
-          .append(service.name)
-          .append('\n');
-    }
-    if (ours == 0) {
-      out.append("our service is not in this list\n");
-    }
-    return out.toString().trim();
-  }
-
   private String installedListText() {
     AccessibilityManager manager = manager();
     if (manager == null) {
       return "no accessibility manager on this device";
     }
+    return listText(manager.getInstalledAccessibilityServiceList());
+  }
+
+  private String enabledListText() {
+    AccessibilityManager manager = manager();
+    if (manager == null) {
+      return "no accessibility manager on this device";
+    }
+    return listText(
+        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK));
+  }
+
+  private String listText(List<AccessibilityServiceInfo> services) {
     StringBuilder out = new StringBuilder();
     int ours = 0;
-    for (AccessibilityServiceInfo info : manager.getInstalledAccessibilityServiceList()) {
-      ServiceInfo service = serviceOf(info);
+    for (AccessibilityServiceInfo info : services) {
+      if (info == null || info.getResolveInfo() == null) {
+        continue;
+      }
+      ServiceInfo service = info.getResolveInfo().serviceInfo;
       if (service == null) {
         continue;
       }
@@ -210,13 +305,6 @@ public class SerganyCrashActivity extends Activity {
       out.append("our service is not in this list\n");
     }
     return out.toString().trim();
-  }
-
-  private static ServiceInfo serviceOf(AccessibilityServiceInfo info) {
-    if (info == null || info.getResolveInfo() == null) {
-      return null;
-    }
-    return info.getResolveInfo().serviceInfo;
   }
 
   private String serviceInfoText() throws Exception {
