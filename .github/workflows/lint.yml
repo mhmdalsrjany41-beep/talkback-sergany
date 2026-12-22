@@ -1,0 +1,84 @@
+name: lint-api30
+
+# Builds stock TalkBack with only the packaging edits: the rename, the version code, the signing and
+# Arabic and English resources. This is the bisect build, so it carries none of the fork feature
+# code. One signed APK, published as stock-r<N>.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - name: Fetch stock TalkBack at the pinned commit
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/tb.zip "https://codeload.github.com/google/talkback/zip/229212fdf5842191d0a93fc95d9ca1423b346866"
+          mkdir -p src /tmp/tbx
+          unzip -q /tmp/tb.zip -d /tmp/tbx
+          cp -a /tmp/tbx/talkback-*/. src/
+          echo "files: $(find src -type f | wc -l)"
+
+      - name: Apply the fork's changes
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/fork.zip "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/${GITHUB_SHA}"
+          unzip -q /tmp/fork.zip -d /tmp/fork
+          python3 /tmp/fork/*/patches/stock.py
+          grep -n 'talkbackApplicationId' src/shared.gradle
+          grep -n 'versionCode TB_VERSION_CODE\|signingConfigs' src/build.gradle
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: NDK r21e (the version the braille native code pins)
+        run: |
+          set -euo pipefail
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/platforms"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+          curl -fsSL --retry 3 -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip
+          mkdir -p "$ANDROID_SDK_ROOT/ndk"
+          unzip -q /tmp/ndk.zip -d "$ANDROID_SDK_ROOT/ndk"
+          mv "$ANDROID_SDK_ROOT/ndk/android-ndk-r21e" "$ANDROID_SDK_ROOT/ndk/21.4.7075529"
+          cat "$ANDROID_SDK_ROOT/ndk/21.4.7075529/source.properties"
+
+      - name: Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Run lint
+        run: |
+          set -uo pipefail
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > src/local.properties
+          ( cd src && gradle --no-daemon lintPhoneRelease ) > /tmp/lint.log 2>&1
+          echo "lint exit: $?"
+          tail -n 25 /tmp/lint.log
+          echo "===== reports ====="
+          find src -name "lint-results*" | head -20
+          echo "===== NewApi ====="
+          for f in $(find src -name "lint-results*phoneRelease*.xml"); do
+            echo "--- $f"
+            grep -n -A4 'id="NewApi"' "$f" | head -600
+          done
+          for f in $(find src -name "lint-results*phoneRelease*.txt"); do
+            echo "--- $f"
+            grep -n -A3 "NewApi" "$f" | head -400
+          done
+          exit 0
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: src/**/lint-results*
+          if-no-files-found: warn
