@@ -3,6 +3,32 @@
 One line per change, newest first, with the reason it was made. A change that is a hypothesis gets
 its hypothesis written down before the build, and the build number that proved or disproved it.
 
+## Where this stopped, 22 December 2026
+
+The screen reader is parked at his request: leave it until he has an Android 15 phone again. What
+follows is what the next person needs before picking it up.
+
+- The fork installs and its launcher screen runs, and the accessibility service never binds on his
+  OPPO A16K, Android 11, API 30. The service is installed, exported, guarded by
+  BIND_ACCESSIBILITY_SERVICE, not disabled, and both accessibility app-ops read MODE_ALLOWED, so the
+  system is not refusing it. The process dies at the moment the service would be created, with
+  REASON_CRASH and, at the time, no trace.
+- The recorder could not write a crash: install() captured getApplicationContext() inside
+  attachBaseContext, where it is null on API 30, so the first crash threw inside the handler. Fixed
+  on branch service-report; the crash file now appends and numbers each crash, and the handler
+  cannot throw.
+- stock-r10 carries the instrument: the fixed recorder, a static-initialiser breadcrumb in
+  TalkBackService, the system's exit reasons with their description and trace, the two app-ops, and
+  whether Google's TalkBack is a system app here. It has not been sent to him.
+- The same 16.2 base ran on his previous Android 15 phone, and Google's TalkBack 17.2 runs on this
+  OPPO. So the open question is the 16.2 base on API 30, not the platform and not the rename.
+- Two identity defects were fixed in stock-r2 and stock-r4: the braille keyboard permission named
+  after Google's package, and the tutorial exit button view id built from it.
+- Four defects in the fork's own feature layer are still open: the tools menu walks the whole screen
+  when it opens, the rotor switch leaves a dead three-finger gesture, the list-browsing switch gates
+  only one of its four edits, and the tools title stays English in an Arabic interface.
+- The signing keystore, the stock workflow and the release pipeline are unchanged and working.
+
 ## 2026-12-22
 
 - The exit reasons now carry the system's own description and, when the system keeps one, the trace
