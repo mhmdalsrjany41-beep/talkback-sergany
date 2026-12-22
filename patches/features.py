@@ -176,4 +176,14 @@ sub(SEARCH_OVERLAY,
     '    // List browsing: the all-elements chip always shows the full list.\n'
     '    performSearch(SearchState.SearchType.SEARCH_TYPE_LIST);')
 
+# The panel is now list browsing, so it should say so where the user meets it:
+# the TalkBack menu entry, the gesture list and the search shortcut all read this string.
+sub('talkback/src/main/res/values/strings.xml',
+    '<string name="title_show_screen_search">Screen search</string>',
+    '<string name="title_show_screen_search">List browsing</string>')
+
+sub('talkback/src/main/res/values/strings.xml',
+    '<string name="summary_perform_screen_search">Enter a search term to find that text on the screen</string>',
+    '<string name="summary_perform_screen_search">List every item on this screen, filter the list by typing, and jump to an item</string>')
+
 print('patched: packaging + feature 1 (list browsing)')
