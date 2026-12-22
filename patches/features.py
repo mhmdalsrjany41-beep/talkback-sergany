@@ -860,7 +860,8 @@ sub(MENURULES + 'NodeMenuRuleProcessor.java',
 sub('talkback/src/main/res/values/bools.xml',
     '    <bool name="pref_sergany_split_reading_default">true</bool>',
     '    <bool name="pref_sergany_split_reading_default">true</bool>\n'
-    '    <bool name="pref_sergany_tools_default">true</bool>')
+    '    <bool name="pref_sergany_tools_default">true</bool>\n'
+    '    <bool name="pref_sergany_sounds_default">true</bool>')
 
 sub('talkback/src/main/res/xml/advanced_preferences.xml',
     '        android:title="@string/title_pref_sergany_split_reading" />\n',
