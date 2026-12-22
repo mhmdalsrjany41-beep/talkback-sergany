@@ -612,8 +612,9 @@ public class RuleSplitReading extends NodeMenuRule {
               ITEM_ID_PIECE_BASE + i,
               ITEM_ID_MODE_BASE + MODE_LABELS.length + i,
               piece);
-      item.setSkipRefocusEvents(true);
-      item.setSkipWindowEvents(true);
+      // The menu stays on screen so the next swipe moves to the next piece; the user does not
+      // have to open the menu again to hear a sentence a second time.
+      item.setKeepMenuOpen(true);
       item.setOnMenuItemClickListener(new SpeakClickListener(pipeline, piece));
       items.add(item);
     }
@@ -833,10 +834,10 @@ SERGANY_STRINGS_AR = r'''<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="title_pref_sergany_category">ميزات سرجاني</string>
 
-    <string name="title_pref_sergany_list_browsing">تصفح القوائم</string>
+    <string name="title_pref_sergany_list_browsing">تصفح العناصر</string>
     <string name="summary_pref_sergany_list_browsing">اعرض كل عنصر على الشاشة في قائمة واحدة، واكتب لتصفية القائمة، ثم انتقل إلى أي عنصر</string>
 
-    <string name="title_pref_sergany_rotor">إيماءات دقة القراءة</string>
+    <string name="title_pref_sergany_rotor">تغيير وحدة القراءة</string>
     <string name="summary_pref_sergany_rotor">السحب بثلاثة أصابع لليسار أو لليمين يغيّر وحدة التنقل: حرف، ثم كلمة، ثم سطر</string>
 
     <string name="title_pref_sergany_two_step">الإيماءات المزدوجة</string>
@@ -950,6 +951,53 @@ sub('talkback/src/main/res/xml/advanced_preferences.xml',
     '        android:key="@string/pref_sergany_split_reading_key"\n'
     '        android:summary="@string/summary_pref_sergany_split_reading"\n'
     '        android:title="@string/title_pref_sergany_split_reading" />\n')
+
+
+# ------------------------------------- split reading: the list stays open
+#
+# Activating a piece speaks it, and the menu stays on screen so the next swipe is the next piece.
+# Stock TalkBack dismisses the menu on every item, which would make hearing one sentence twice a
+# matter of opening the menu again. Three small edits: a per-item flag, one condition where the
+# menu is dismissed, and the focus-restore rule that normally follows a click.
+
+CONTEXT_MENU_ITEM = (
+    'talkback/src/main/java/com/google/android/accessibility/talkback/contextmenu/'
+    'ContextMenuItem.java')
+LIST_MENU_MANAGER = (
+    'talkback/src/main/java/com/google/android/accessibility/talkback/contextmenu/'
+    'ListMenuManager.java')
+
+sub(CONTEXT_MENU_ITEM,
+    '  private boolean needRestoreFocus = false;',
+    '  private boolean needRestoreFocus = false;\n'
+    '  private boolean keepMenuOpen = false;')
+
+sub(CONTEXT_MENU_ITEM,
+    '  /**\n'
+    '   * Returns whether menu should restore focus on next screen change.',
+    '  /** Keeps the menu on screen after this item is activated, for items that only speak. */\n'
+    '  public void setKeepMenuOpen(boolean keep) {\n'
+    '    keepMenuOpen = keep;\n'
+    '  }\n\n'
+    '  /** Returns whether the menu stays on screen after this item is activated. */\n'
+    '  public boolean isKeepMenuOpen() {\n'
+    '    return keepMenuOpen;\n'
+    '  }\n\n'
+    '  /**\n'
+    '   * Returns whether menu should restore focus on next screen change.')
+
+sub(LIST_MENU_MANAGER,
+    '              if (currentDialog != null && currentDialog.isShowing()) {',
+    '              if (!menuItem.isKeepMenuOpen()\n'
+    '                  && currentDialog != null\n'
+    '                  && currentDialog.isShowing()) {')
+
+sub(MENURULES + 'NodeMenuRuleProcessor.java',
+    '  private static void setNodeMenuDefaultCloseRules(ContextMenuItem menuItem) {\n'
+    '    menuItem.setNeedRestoreFocus(true);',
+    '  private static void setNodeMenuDefaultCloseRules(ContextMenuItem menuItem) {\n'
+    '    // An item that keeps the menu open has no window change to restore focus after.\n'
+    '    menuItem.setNeedRestoreFocus(!menuItem.isKeepMenuOpen());')
 
 
 print(
