@@ -4,9 +4,10 @@ The APK is assembled by the root module, so that is where the packaging rule goe
 table carries about eighty languages and is most of the APK size; keeping Arabic and English takes
 it from 27 MB to under 2 MB, which is what brings the build under the size a chat app will carry.
 
-Every native library stays. TalkBack starts braille during service startup and loads its two
-braille libraries from static initialisers, so removing them stops the accessibility service from
-running at all. The build that removed them would not start on the phone.
+Every native library stays. The braille libraries are loaded from static initialisers in
+BrlttyEncoder and LouisTranslation, which are reached when a braille display is used rather than at
+service startup, so their absence is not expected to matter. They stay anyway: r45 dropped them and
+r46 kept them and both failed to start, and a build should not carry a difference nobody measured.
 
 x86_64 is packed as well, so the emulator test can run the shipped APK on a Linux runner.
 """
