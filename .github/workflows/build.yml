@@ -85,15 +85,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: NDK r21e (the version the braille native code pins)
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;21.4.7075529"
-          sdkmanager --list_installed | sed -n '1,40p'
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/platforms"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+          curl -fsSL --retry 3 -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip
+          mkdir -p "$ANDROID_SDK_ROOT/ndk"
+          unzip -q /tmp/ndk.zip -d "$ANDROID_SDK_ROOT/ndk"
+          mv "$ANDROID_SDK_ROOT/ndk/android-ndk-r21e" "$ANDROID_SDK_ROOT/ndk/21.4.7075529"
+          cat "$ANDROID_SDK_ROOT/ndk/21.4.7075529/source.properties"
 
       - name: Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
