@@ -32,13 +32,18 @@ jobs:
           ls -l "$RUNNER_TEMP/app.apk"
           sha256sum "$RUNNER_TEMP/app.apk"
 
+      - name: Check hardware acceleration
+        run: |
+          ls -l /dev/kvm || echo "no /dev/kvm"
+
       - name: Start the accessibility service on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: 30
           arch: x86_64
-          target: google_apis
+          target: default
           disable-animations: true
+          emulator-boot-timeout: 1200
           script: |
             set -uo pipefail
             adb install -r "$RUNNER_TEMP/app.apk" || { echo "VERDICT: install failed"; exit 1; }
