@@ -122,11 +122,36 @@ jobs:
           cp "$APK" "$NAME"
           echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
 
+      - name: Apply the lite packaging
+        run: python3 /tmp/fork/*/patches/lite.py
+
+      - name: Build the lite APK
+        env:
+          TB_KEYSTORE: ${{ runner.temp }}/tb-release.jks
+          TB_KEYSTORE_PASSWORD: ${{ secrets.TB_KEYSTORE_PASSWORD }}
+          TB_KEY_PASSWORD: ${{ secrets.TB_KEYSTORE_PASSWORD }}
+          TB_KEY_ALIAS: talkback
+          TB_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          ( cd src && gradle --no-daemon assemblePhoneRelease ) > /tmp/gradle-lite.log 2>&1 || {
+            tail -n 60 /tmp/gradle-lite.log
+            exit 1
+          }
+          APK=$(find src -path '*outputs/apk/phone/release/*.apk' | head -n 1)
+          LITE="TalkBack-Sergany-lite-r${GITHUB_RUN_NUMBER}.apk"
+          cp "$APK" "$LITE"
+          echo "----- lite APK -----"
+          stat -c '%s bytes' "$LITE"
+          sha256sum "$LITE" | tee lite.sha256
+          echo "braille libraries left: $(unzip -l "$LITE" | grep -c 'libbrlttywrap\|liblouis' || true)"
+          echo "LITE_NAME=$LITE" >> "$GITHUB_ENV"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: talkback-sergany-apk
-          path: TalkBack-Sergany-r*.apk
+          path: TalkBack-Sergany-*.apk
           if-no-files-found: error
 
       - name: Publish release
@@ -134,4 +159,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release create "r${GITHUB_RUN_NUMBER}" "$APK_NAME" apk.sha256 --repo "$GITHUB_REPOSITORY" --title "TalkBack Sergany r${GITHUB_RUN_NUMBER}" --notes "Signed phone APK built from google/talkback commit 229212fdf5842191d0a93fc95d9ca1423b346866. Package com.sergany.talkback, versionCode ${GITHUB_RUN_NUMBER}."
+          gh release create "r${GITHUB_RUN_NUMBER}" "$APK_NAME" "$LITE_NAME" apk.sha256 lite.sha256 --repo "$GITHUB_REPOSITORY" --title "TalkBack Sergany r${GITHUB_RUN_NUMBER}" --notes "Signed phone APK built from google/talkback commit 229212fdf5842191d0a93fc95d9ca1423b346866. Package com.sergany.talkback, versionCode ${GITHUB_RUN_NUMBER}."
