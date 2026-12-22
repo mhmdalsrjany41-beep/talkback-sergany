@@ -121,10 +121,31 @@ jobs:
           TB_KEY_ALIAS: talkback
           TB_VERSION_CODE: ${{ github.run_number }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           echo "sdk.dir=$ANDROID_SDK_ROOT" > src/local.properties
-          cd src
-          gradle --no-daemon --stacktrace assemblePhoneRelease
+          set +e
+          ( cd src && gradle --no-daemon --stacktrace assemblePhoneRelease ) > /tmp/gradle.log 2>&1
+          status=$?
+          set -e
+          echo "gradle exit code: $status"
+          tail -n 40 /tmp/gradle.log
+          echo "TB_BUILD_STATUS=$status" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Publish the build log when the build fails
+        if: always() && env.TB_BUILD_STATUS != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tail -n 400 /tmp/gradle.log > "gradle-log-r${GITHUB_RUN_NUMBER}.txt" || true
+          gh release create "log-r${GITHUB_RUN_NUMBER}" "gradle-log-r${GITHUB_RUN_NUMBER}.txt" --repo "$GITHUB_REPOSITORY" --title "Build log r${GITHUB_RUN_NUMBER}" --notes "Gradle output of run ${GITHUB_RUN_NUMBER}."
+
+      - name: Stop if the build failed
+        if: env.TB_BUILD_STATUS != '0'
+        run: |
+          echo "gradle failed; see the log release for this run"
+          exit 1
 
       - name: Verify APK
         run: |
