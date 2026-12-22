@@ -5,6 +5,12 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- The accessibility service and the label provider are no longer direct boot aware. Hypothesis
+  stated before the build: a direct-boot service may be bound before the first unlock, very few
+  third-party apps declare it, and if ColorOS 11 mishandles that early bind the service lands in the
+  crashed set and never binds again until the switch is toggled, which is what he sees. Nothing in
+  this app needs to run before first unlock, so the attribute costs nothing. If run 9 binds and
+  speaks, this was it; if it does not, the instrument says where the service died.
 - The recorder could not write a crash, and that is why every reading came back empty. install()
   captured getApplicationContext() inside attachBaseContext, where it is null on API 30, so the
   first real crash threw a NullPointerException inside the handler instead of recording. Fixed: the
