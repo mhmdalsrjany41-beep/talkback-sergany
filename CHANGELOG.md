@@ -5,6 +5,18 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- The recorder could not write a crash, and that is why every reading came back empty. install()
+  captured getApplicationContext() inside attachBaseContext, where it is null on API 30, so the
+  first real crash threw a NullPointerException inside the handler instead of recording. Fixed: the
+  recorder keeps the base context, catches Throwable everywhere and never throws. The crash file now
+  appends and numbers each crash, and the screen prints how many times the recorder ran, because
+  "no crash recorded" and "no crash happened" must not look the same again.
+- TalkBackService writes a breadcrumb from a static initialiser, with no Context at all, so the
+  screen can tell a crash during class initialisation from one in onCreate from a service that was
+  never reached.
+- The screen prints the device memory and our own totalPss. Reason: two LOW_MEMORY kills happened
+  while he was reading a plain text screen with the service off, and the numbers say whether that is
+  the phone or the app.
 - The service leaves a breadcrumb, and the screen reads it beside Android's record of why the
   process ended. Reason: he switched the service on, it stayed on, and nothing happened, so from the
   app alone we cannot tell "never created" from "created and died". TalkBackService.onCreate and
