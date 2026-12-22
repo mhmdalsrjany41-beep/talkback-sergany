@@ -14,6 +14,10 @@ APPLICATION = (
     'talkback/src/main/java/com/google/android/accessibility/talkback/TalkBackApplication.java'
 )
 
+TALKBACK_SERVICE = (
+    'talkback/src/main/java/com/google/android/accessibility/talkback/TalkBackService.java'
+)
+
 MANIFEST_ACTIVITY = '''    <application
         android:supportsRtl="true">
 
@@ -70,6 +74,22 @@ def apply(root, fork):
         '    super.attachBaseContext(base);\n'
         '    SerganyCrashLog.install(base);\n'
         '  }\n')
+
+    # The breadcrumb: one line each time the service is created or connected, so the screen can say
+    # whether Android ever started it. This file is in the same package, so no import is needed.
+    sub(TALKBACK_SERVICE,
+        '  public void onCreate() {\n'
+        '    bootReceiver = new BootReceiver();\n',
+        '  public void onCreate() {\n'
+        '    SerganyCrashLog.noteServiceEvent(this, "created");\n'
+        '    bootReceiver = new BootReceiver();\n')
+
+    sub(TALKBACK_SERVICE,
+        '  protected void onServiceConnected() {\n'
+        '    super.onServiceConnected();\n',
+        '  protected void onServiceConnected() {\n'
+        '    super.onServiceConnected();\n'
+        '    SerganyCrashLog.noteServiceEvent(this, "connected");\n')
 
     sub('talkback/src/main/AndroidManifest.xml',
         '    <application\n        android:supportsRtl="true">\n',
