@@ -1,0 +1,51 @@
+<string name="title_pref_sergany_category">ميزات سرجاني</string>
+
+    <string name="title_pref_sergany_list_browsing">تصفح العناصر</string>
+    <string name="summary_pref_sergany_list_browsing">اعرض كل عنصر على الشاشة في قائمة واحدة، واكتب لتصفية القائمة، ثم انتقل إلى أي عنصر</string>
+
+    <string name="title_pref_sergany_rotor">تغيير وحدة القراءة</string>
+    <string name="summary_pref_sergany_rotor">السحب بثلاثة أصابع لليسار أو لليمين يغيّر وحدة التنقل: حرف، ثم كلمة، ثم سطر</string>
+
+    <string name="title_pref_sergany_two_step">الإيماءات المزدوجة</string>
+    <string name="summary_pref_sergany_two_step">اجمع إيماءتين في إجراء واحد، مثل السحب لأعلى ثم لليمين. لا يوجد أي تأخير قبل أن تُسند إيماءة مزدوجة من الإعدادات</string>
+
+    <string name="title_pref_sergany_split_reading">القراءة المجزأة</string>
+    <string name="summary_pref_sergany_split_reading">استمع إلى النص الذي عليه التركيز على أجزاء: بالفقرة أو بالجملة أو بالكلمة أو بالحرف. افتحها من قائمة توك باك</string>
+
+    <string name="title_sergany_split_reading">القراءة المجزأة</string>
+    <string name="sergany_split_by_paragraph">بالفقرة</string>
+    <string name="sergany_split_by_sentence">بالجملة</string>
+    <string name="sergany_split_by_word">بالكلمة</string>
+    <string name="sergany_split_by_character">بالحرف</string>
+    <string name="sergany_split_mode_set">القراءة المجزأة: %1$s.</string>
+    <string name="sergany_split_mode_hint">افتح القراءة المجزأة مرة أخرى لتستمع إلى النص مقسّمًا بهذه الطريقة.</string>
+
+    <string name="title_sergany_tools">أدوات سرجاني</string>
+    <string name="summary_pref_sergany_tools">كل أدوات النص في مكان واحد: تفريغ الحقل، النسخ، الإضافة إلى الحافظة، المفضلة، اختيار لوحة المفاتيح، والروابط والأرقام على الشاشة</string>
+    <string name="sergany_tools_clear">تفريغ هذا الحقل</string>
+    <string name="sergany_tools_copy">نسخ هذا النص</string>
+    <string name="sergany_tools_append">إضافة هذا النص إلى الحافظة</string>
+    <string name="sergany_tools_save">حفظ هذا النص في المفضلة</string>
+    <string name="sergany_tools_keyboard">اختيار لوحة المفاتيح</string>
+    <string name="sergany_tools_keyboard_opening">جارٍ فتح قائمة لوحات المفاتيح</string>
+    <string name="sergany_tools_keyboard_failed">تعذّر فتح قائمة لوحات المفاتيح</string>
+    <string name="sergany_tools_history_prefix">الحافظة: %1$s</string>
+    <string name="sergany_tools_favourite_prefix">المفضلة: %1$s</string>
+    <string name="sergany_tools_link_prefix">رابط: %1$s</string>
+    <string name="sergany_tools_number_prefix">رقم: %1$s</string>
+    <string name="sergany_tools_not_a_field">هذا ليس حقلاً للكتابة</string>
+    <string name="sergany_tools_cleared">تم تفريغ الحقل</string>
+    <string name="sergany_tools_clear_failed">تعذّر تفريغ الحقل</string>
+    <string name="sergany_tools_copied">تم النسخ</string>
+    <string name="sergany_tools_saved">تم الحفظ في المفضلة</string>
+    <string name="sergany_tools_appended">تمت الإضافة إلى الحافظة</string>
+    <string name="sergany_tools_copy_failed">تعذّر النسخ</string>
+    <string name="sergany_tools_clipboard_unreadable">لم يسمح الهاتف لـ TalkBack بقراءة الحافظة</string>
+    <string name="sergany_tools_no_text">لا يوجد نص هنا</string>
+    <string name="two_step_gestures_title">الإيماءات المزدوجة</string>
+    <string name="shortcut_next_granularity">وحدة القراءة التالية</string>
+    <string name="shortcut_previous_granularity">وحدة القراءة السابقة</string>
+    <string name="title_pref_shortcut_two_step_up_right">سحب لأعلى ثم لليمين</string>
+    <string name="title_pref_shortcut_two_step_up_left">سحب لأعلى ثم لليسار</string>
+    <string name="title_pref_shortcut_two_step_down_right">سحب لأسفل ثم لليمين</string>
+    <string name="title_pref_shortcut_two_step_down_left">سحب لأسفل ثم لليسار</string>
