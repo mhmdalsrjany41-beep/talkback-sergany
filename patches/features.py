@@ -9,6 +9,7 @@ Two groups:
 """
 
 import pathlib
+import re
 
 root = pathlib.Path('src')
 
@@ -27,6 +28,14 @@ def sub(path, old, new):
     s = p.read_text(encoding='utf-8')
     assert old in s, 'pattern missing in %s: %r' % (path, old[:80])
     p.write_text(s.replace(old, new, 1), encoding='utf-8')
+
+def copy_new(path, content):
+    """Adds a file the upstream tree does not have."""
+    p = root / path
+    assert not p.exists(), 'file already exists: %s' % path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding='utf-8')
+
 
 def write_new(path, content):
     """Adds a file that the upstream tree does not have."""
@@ -853,6 +862,29 @@ SERGANY_STRINGS_AR = r'''<?xml version="1.0" encoding="utf-8"?>
     <string name="sergany_split_by_character">بالحرف</string>
     <string name="sergany_split_mode_set">القراءة المجزأة: %1$s.</string>
     <string name="sergany_split_mode_hint">افتح القراءة المجزأة مرة أخرى لتستمع إلى النص مقسّمًا بهذه الطريقة.</string>
+
+    <string name="title_sergany_tools">أدوات سرجاني</string>
+    <string name="summary_pref_sergany_tools">كل أدوات النص في مكان واحد: تفريغ الحقل، النسخ، الإضافة إلى الحافظة، المفضلة، اختيار لوحة المفاتيح، والروابط والأرقام على الشاشة</string>
+    <string name="sergany_tools_clear">تفريغ هذا الحقل</string>
+    <string name="sergany_tools_copy">نسخ هذا النص</string>
+    <string name="sergany_tools_append">إضافة هذا النص إلى الحافظة</string>
+    <string name="sergany_tools_save">حفظ هذا النص في المفضلة</string>
+    <string name="sergany_tools_keyboard">اختيار لوحة المفاتيح</string>
+    <string name="sergany_tools_keyboard_opening">جارٍ فتح قائمة لوحات المفاتيح</string>
+    <string name="sergany_tools_keyboard_failed">تعذّر فتح قائمة لوحات المفاتيح</string>
+    <string name="sergany_tools_history_prefix">الحافظة: %1$s</string>
+    <string name="sergany_tools_favourite_prefix">المفضلة: %1$s</string>
+    <string name="sergany_tools_link_prefix">رابط: %1$s</string>
+    <string name="sergany_tools_number_prefix">رقم: %1$s</string>
+    <string name="sergany_tools_not_a_field">هذا ليس حقلاً للكتابة</string>
+    <string name="sergany_tools_cleared">تم تفريغ الحقل</string>
+    <string name="sergany_tools_clear_failed">تعذّر تفريغ الحقل</string>
+    <string name="sergany_tools_copied">تم النسخ</string>
+    <string name="sergany_tools_saved">تم الحفظ في المفضلة</string>
+    <string name="sergany_tools_appended">تمت الإضافة إلى الحافظة</string>
+    <string name="sergany_tools_copy_failed">تعذّر النسخ</string>
+    <string name="sergany_tools_clipboard_unreadable">لم يسمح الهاتف لـ TalkBack بقراءة الحافظة</string>
+    <string name="sergany_tools_no_text">لا يوجد نص هنا</string>
 </resources>
 '''
 
@@ -998,6 +1030,768 @@ sub(MENURULES + 'NodeMenuRuleProcessor.java',
     '  private static void setNodeMenuDefaultCloseRules(ContextMenuItem menuItem) {\n'
     '    // An item that keeps the menu open has no window change to restore focus after.\n'
     '    menuItem.setNeedRestoreFocus(!menuItem.isKeepMenuOpen());')
+
+
+# ------------------------------------------------------- renames: no AI labels
+#
+# Upstream names its image-description and voice-command features after the model behind them.
+# The user wants plain, settings-page names instead: what the thing does, not what powers it.
+# Only user-visible text changes, never a resource key and never a prompt, so nothing that works
+# stops working. The three prompts sent to the model are left exactly as they are.
+
+EN_STRINGS = 'talkback/src/main/res/values/strings.xml'
+AR_STRINGS = 'talkback/src/main/res/values-ar/strings.xml'
+
+
+def set_string(path, name, value):
+    """Replaces the whole value of a string resource, keeping its key and attributes."""
+    p = root / path
+    s = p.read_text(encoding='utf-8')
+    pattern = re.compile(r'(<string name="%s"[^>]*>)(.*?)(</string>)' % re.escape(name), re.S)
+    assert pattern.search(s), 'string missing: %s in %s' % (name, path)
+    p.write_text(
+        pattern.sub(lambda m: m.group(1) + value + m.group(3), s, count=1), encoding='utf-8')
+
+
+def replace_in_string(path, name, old, new):
+    """Replaces a phrase inside one string resource, leaving the rest of it untouched."""
+    p = root / path
+    s = p.read_text(encoding='utf-8')
+    pattern = re.compile(r'(<string name="%s"[^>]*>)(.*?)(</string>)' % re.escape(name), re.S)
+    m = pattern.search(s)
+    assert m, 'string missing: %s in %s' % (name, path)
+    assert old in m.group(2), 'phrase missing in %s: %r' % (name, old[:60])
+    value = m.group(2).replace(old, new)
+    p.write_text(
+        pattern.sub(lambda mm: mm.group(1) + value + mm.group(3), s, count=1), encoding='utf-8')
+
+
+def replace_sentence(path, name, anchor, new_sentence):
+    """Replaces the sentence that contains anchor, from its start to its full stop.
+
+    Paragraphs are split on the stored separator first, so the separators themselves and the rest
+    of the message are kept exactly as upstream wrote them.
+    """
+    p = root / path
+    s = p.read_text(encoding='utf-8')
+    pattern = re.compile(r'(<string name="%s"[^>]*>)(.*?)(</string>)' % re.escape(name), re.S)
+    m = pattern.search(s)
+    assert m, 'string missing: %s in %s' % (name, path)
+    separator = '\\n\\n'
+    pieces = m.group(2).split(separator)
+    for index, piece in enumerate(pieces):
+        if anchor in piece:
+            sentence = re.compile(r'[^.]*' + re.escape(anchor) + r'[^.]*\.')
+            assert sentence.search(piece), 'no sentence with %r in %s' % (anchor, name)
+            pieces[index] = sentence.sub(new_sentence, piece, count=1)
+            break
+    else:
+        raise AssertionError('anchor not found: %r in %s' % (anchor, name))
+    value = separator.join(pieces)
+    p.write_text(
+        pattern.sub(lambda mm: mm.group(1) + value + mm.group(3), s, count=1), encoding='utf-8')
+
+
+
+RENAMES = [
+    # English
+    (EN_STRINGS, 'set', 'title_pref_gemini_settings', '', 'Voice command settings'),
+    (EN_STRINGS, 'set', 'title_pref_gemini_enabled', '', 'Voice commands'),
+    (EN_STRINGS, 'set', 'summary_pref_gemini_support_enabled', '', 'Voice commands are on'),
+    (EN_STRINGS, 'set', 'summary_pref_gemini_support_disabled', '', 'Voice commands are off'),
+    (EN_STRINGS, 'set', 'gemini_enable_dialog_title', '', 'Use voice commands in TalkBack'),
+    (EN_STRINGS, 'set', 'gemini_disable_dialog_message', '', 'Screen understanding'),
+    (EN_STRINGS, 'set', 'disable_gemini_dialog_subtext', '',
+     'Turn on to enable screen understanding'),
+    (EN_STRINGS, 'set', 'powered_by_gemini', '', 'Powered by Google'),
+    (EN_STRINGS, 'set', 'message_aifeature_downloading', '',
+     'Downloading image description data. This may take a while. You\u2019ll be notified when'
+     ' it\u2019s complete.'),
+    (EN_STRINGS, 'set', 'message_aifeature_download_complete', '',
+     'Image descriptions downloaded. TalkBack can now describe images.'),
+    (EN_STRINGS, 'set', 'gemini_error_parsing_result', '', 'Could not read the description'),
+    (EN_STRINGS, 'rep', 'title_pref_category_automatic_description_summary',
+     'detailed AI image descriptions', 'detailed image descriptions'),
+    (EN_STRINGS, 'rep', 'dialog_message_detailed_ai_description',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Image descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'dialog_message_on_device_ai_description',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Image descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'dialog_message_on_device_detailed_ai_promotion',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Image descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'dialog_message_on_device_ai_model_download',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Image descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'dialog_message_detailed_ai_promotion',
+     'Detailed image descriptions are powered by generative AI.',
+     'Detailed image descriptions are provided by Google.'),
+    (EN_STRINGS, 'rep', 'dialog_message_detailed_ai_promotion',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Image descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'dialog_message_screen_overview_promotion',
+     'Generative AI is experimental, so it will make mistakes.',
+     'Screen descriptions are experimental, so they will make mistakes.'),
+    (EN_STRINGS, 'rep', 'describe_screen_and_qna_title',
+     'New languages for Describe screen and Ask Gemini',
+     'New languages for Describe screen and Ask about this screen'),
+    (EN_STRINGS, 'rep', 'describe_screen_and_qna_content',
+     'Ask Gemini', 'Ask about this screen'),
+    (EN_STRINGS, 'rep', 'image_qna_button_text', 'Ask Gemini', 'Ask about this image'),
+    (EN_STRINGS, 'rep', 'image_qna_typing_button_text',
+     'Type question for Gemini', 'Type a question about this image'),
+
+    # Arabic: the same features, said the way a settings page would say them.
+    (AR_STRINGS, 'set', 'title_pref_gemini_settings', '', '\u200fإعدادات الأوامر الصوتية'),
+    (AR_STRINGS, 'set', 'title_pref_gemini_enabled', '', '\u200fالأوامر الصوتية'),
+    (AR_STRINGS, 'set', 'summary_pref_gemini_support_enabled', '',
+     '\u200fالأوامر الصوتية مُفعَّلة'),
+    (AR_STRINGS, 'set', 'summary_pref_gemini_support_disabled', '',
+     '\u200fالأوامر الصوتية غير مُفعَّلة'),
+    (AR_STRINGS, 'set', 'gemini_enable_dialog_title', '',
+     '\u200fاستخدام الأوامر الصوتية في TalkBack'),
+    (AR_STRINGS, 'set', 'gemini_disable_dialog_message', '',
+     '\u200fالتعرُّف على محتوى الشاشة'),
+    (AR_STRINGS, 'set', 'disable_gemini_dialog_subtext', '',
+     '\u200fفعِّل الميزة للسماح بالتعرُّف على محتوى الشاشة'),
+    (AR_STRINGS, 'set', 'powered_by_gemini', '', 'بدعم من Google'),
+    (AR_STRINGS, 'set', 'message_aifeature_downloading', '',
+     'جارٍ تنزيل بيانات أوصاف الصور. قد يستغرق التنزيل بعض الوقت، وستتلقّى إشعارًا عند اكتماله.'),
+    (AR_STRINGS, 'set', 'message_aifeature_download_complete', '',
+     '\u200fاكتمل تنزيل أوصاف الصور. بإمكان TalkBack الآن وصف الصور.'),
+    (AR_STRINGS, 'set', 'gemini_error_parsing_result', '', '\u200fتعذّرت قراءة الوصف'),
+    (AR_STRINGS, 'set', 'image_qna_button_text', '', '\u200fاسأل عن هذه الصورة'),
+    (AR_STRINGS, 'set', 'image_qna_typing_button_text', '',
+     '\u200fكتابة سؤال عن هذه الصورة'),
+    (AR_STRINGS, 'rep', 'title_pref_category_automatic_description_summary',
+     ' للصور من إنشاء الذكاء الاصطناعي', ' للصور'),
+    (AR_STRINGS, 'sentence', 'dialog_message_detailed_ai_description', 'الذكاء',
+     'ما زالت أوصاف الصور في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_on_device_ai_description', 'الذكاء',
+     'إنّ أوصاف الصور في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_on_device_ai_model_download', 'الذكاء',
+     'إنّ أوصاف الصور في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_on_device_detailed_ai_promotion', 'الذكاء',
+     'أوصاف الصور في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_detailed_ai_promotion', 'الذكاء',
+     'أوصاف الصور المفصَّلة تُقدَّم من Google.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_detailed_ai_promotion', 'الذكاء',
+     'أوصاف الصور في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'sentence', 'dialog_message_screen_overview_promotion', 'الذكاء',
+     'يُرجى العِلم بأنّ أوصاف الشاشة في مرحلة تجريبية، لذا قد تقدِّم معلومات غير دقيقة.'),
+    (AR_STRINGS, 'rep', 'describe_screen_and_qna_title', 'اسأل Gemini', 'اسأل عن هذه الشاشة'),
+    (AR_STRINGS, 'rep', 'describe_screen_and_qna_content', 'اسأل Gemini', 'اسأل عن هذه الشاشة'),
+]
+
+
+for _path, _kind, _name, _old, _new in RENAMES:
+    if _kind == 'set':
+        set_string(_path, _name, _new)
+    elif _kind == 'sentence':
+        replace_sentence(_path, _name, _old, _new)
+    else:
+        replace_in_string(_path, _name, _old, _new)
+
+
+# ------------------------------------------------- feature 5: the tools menu
+#
+# One menu, "Sergany tools", on the focused text: clear the field, copy, add to the clipboard,
+# save to favourites, choose the keyboard, what this build copied before, what the user kept, and
+# the links and numbers on the screen. Every entry does something; nothing runs until it is used.
+
+TOOLS_JAVA = r'''/*
+ * Copyright (C) 2026 The Sergany fork of TalkBack
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.android.accessibility.talkback.menurules;
+
+import static com.google.android.accessibility.utils.Performance.EVENT_ID_UNTRACKED;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.InputMethodManager;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import com.google.android.accessibility.talkback.Feedback;
+import com.google.android.accessibility.talkback.Pipeline;
+import com.google.android.accessibility.talkback.R;
+import com.google.android.accessibility.talkback.contextmenu.ContextMenu;
+import com.google.android.accessibility.talkback.contextmenu.ContextMenuItem;
+import com.google.android.accessibility.talkback.contextmenu.OnContextMenuItemClickListener;
+import com.google.android.accessibility.talkback.utils.ClipboardUtils;
+import com.google.android.accessibility.utils.AccessibilityNodeInfoUtils;
+import com.google.android.accessibility.utils.SharedPreferencesUtils;
+import com.google.android.accessibility.utils.output.SpeechController;
+import com.google.android.accessibility.utils.output.SpeechController.SpeakOptions;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The Sergany tools menu: the everyday text tools in one place, on the focused text.
+ *
+ * <p>Every entry does something. Nothing runs on the focus path: the menu is built when it opens,
+ * and a store is read or written only when its entry is activated. The two stores keep what this
+ * build copied and what the user chose to keep, which is narrower than a system-wide clipboard
+ * history, and the entries say so.
+ */
+public class RuleSerganyTools extends NodeMenuRule {
+
+  private static final int ITEM_ID_CLEAR = 200;
+  private static final int ITEM_ID_COPY = 201;
+  private static final int ITEM_ID_APPEND = 202;
+  private static final int ITEM_ID_SAVE = 203;
+  private static final int ITEM_ID_KEYBOARD = 204;
+  private static final int ITEM_ID_HISTORY_BASE = 300;
+  private static final int ITEM_ID_FAVOURITE_BASE = 400;
+  private static final int ITEM_ID_LINK_BASE = 500;
+
+  /** How many stored texts to keep and how many to offer in the menu. */
+  private static final int STORE_MAX = 12;
+
+  private static final int STORE_SHOWN = 6;
+  private static final int LINKS_SHOWN = 15;
+  private static final String SEPARATOR = "\u0001";
+
+  private final Pipeline.FeedbackReturner pipeline;
+
+  public RuleSerganyTools(Pipeline.FeedbackReturner pipeline) {
+    super(R.string.pref_sergany_tools_key, R.bool.pref_sergany_tools_default);
+    this.pipeline = pipeline;
+  }
+
+  @Override
+  public boolean accept(Context context, AccessibilityNodeInfoCompat node) {
+    return node != null;
+  }
+
+  @Override
+  public List<ContextMenuItem> getMenuItemsForNode(
+      Context context, AccessibilityNodeInfoCompat node, boolean includeAncestors) {
+    List<ContextMenuItem> items = new ArrayList<>();
+    if (node == null) {
+      return items;
+    }
+    String text = nodeText(node);
+
+    // The actions on the focused text.
+    items.add(
+        item(
+            context,
+            ITEM_ID_CLEAR,
+            0,
+            context.getString(R.string.sergany_tools_clear),
+            new ClearClickListener(context, pipeline, node)));
+    items.add(
+        item(
+            context,
+            ITEM_ID_COPY,
+            1,
+            context.getString(R.string.sergany_tools_copy),
+            new StoreClickListener(context, pipeline, text, Store.HISTORY, R.string.sergany_tools_copied)));
+    items.add(
+        item(
+            context,
+            ITEM_ID_APPEND,
+            2,
+            context.getString(R.string.sergany_tools_append),
+            new AppendClickListener(context, pipeline, text)));
+    items.add(
+        item(
+            context,
+            ITEM_ID_SAVE,
+            3,
+            context.getString(R.string.sergany_tools_save),
+            new StoreClickListener(
+                context, pipeline, text, Store.FAVOURITES, R.string.sergany_tools_saved)));
+    items.add(
+        item(
+            context,
+            ITEM_ID_KEYBOARD,
+            4,
+            context.getString(R.string.sergany_tools_keyboard),
+            new KeyboardClickListener(context, pipeline)));
+
+    // What this build copied before, newest first.
+    List<String> history = Store.load(context, Store.HISTORY);
+    for (int i = 0; i < Math.min(history.size(), STORE_SHOWN); i++) {
+      String entry = history.get(i);
+      items.add(
+          item(
+              context,
+              ITEM_ID_HISTORY_BASE + i,
+              10 + i,
+              context.getString(R.string.sergany_tools_history_prefix, preview(entry)),
+              new CopyEntryClickListener(context, pipeline, entry)));
+    }
+
+    // What the user chose to keep.
+    List<String> favourites = Store.load(context, Store.FAVOURITES);
+    for (int i = 0; i < Math.min(favourites.size(), STORE_SHOWN); i++) {
+      String entry = favourites.get(i);
+      items.add(
+          item(
+              context,
+              ITEM_ID_FAVOURITE_BASE + i,
+              20 + i,
+              context.getString(R.string.sergany_tools_favourite_prefix, preview(entry)),
+              new CopyEntryClickListener(context, pipeline, entry)));
+    }
+
+    // Links, numbers and clickable text on this screen, so they can be reached without hunting.
+    List<AccessibilityNodeInfoCompat> nodes = new ArrayList<>();
+    collect(rootOf(node), nodes, 0);
+    int added = 0;
+    for (AccessibilityNodeInfoCompat candidate : nodes) {
+      if (added >= LINKS_SHOWN) {
+        break;
+      }
+      String candidateText = nodeText(candidate);
+      if (TextUtils.isEmpty(candidateText) || candidateText.length() > 120) {
+        continue;
+      }
+      boolean isLink = candidate.isClickable() || looksLikeNumber(candidateText);
+      if (!isLink) {
+        continue;
+      }
+      int labelRes =
+          looksLikeNumber(candidateText)
+              ? R.string.sergany_tools_number_prefix
+              : R.string.sergany_tools_link_prefix;
+      items.add(
+          item(
+              context,
+              ITEM_ID_LINK_BASE + added,
+              40 + added,
+              context.getString(labelRes, candidateText),
+              new FocusClickListener(pipeline, candidate)));
+      added++;
+    }
+
+    return items;
+  }
+
+  @Override
+  public CharSequence getUserFriendlyMenuName(Context context) {
+    return context.getString(R.string.title_sergany_tools);
+  }
+
+  private static ContextMenuItem item(
+      Context context, int id, int order, CharSequence title, OnContextMenuItemClickListener listener) {
+    ContextMenuItem menuItem = ContextMenu.createMenuItem(context, Menu.NONE, id, order, title);
+    menuItem.setSkipRefocusEvents(true);
+    menuItem.setSkipWindowEvents(true);
+    menuItem.setOnMenuItemClickListener(listener);
+    return menuItem;
+  }
+
+  private static String nodeText(AccessibilityNodeInfoCompat node) {
+    CharSequence text = AccessibilityNodeInfoUtils.getNodeText(node);
+    return text == null ? "" : text.toString().trim();
+  }
+
+  /** A short version of a stored text, for a menu item that will be read out. */
+  private static String preview(String text) {
+    String flat = text.replace('\n', ' ').trim();
+    return flat.length() <= 60 ? flat : flat.substring(0, 60) + "\u2026";
+  }
+
+  private static AccessibilityNodeInfoCompat rootOf(AccessibilityNodeInfoCompat node) {
+    AccessibilityNodeInfoCompat current = node;
+    AccessibilityNodeInfoCompat parent = current.getParent();
+    int guard = 0;
+    while (parent != null && guard < 60) {
+      current = parent;
+      parent = current.getParent();
+      guard++;
+    }
+    return current;
+  }
+
+  private static void collect(
+      AccessibilityNodeInfoCompat node, List<AccessibilityNodeInfoCompat> out, int depth) {
+    if (node == null || depth > 40 || out.size() >= 200) {
+      return;
+    }
+    out.add(node);
+    for (int i = 0; i < node.getChildCount(); i++) {
+      collect(node.getChild(i), out, depth + 1);
+    }
+  }
+
+  private static boolean looksLikeNumber(String text) {
+    int digits = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (Character.isDigit(c)) {
+        digits++;
+      } else if (c != '+' && c != '-' && c != ' ' && c != '(' && c != ')') {
+        return false;
+      }
+    }
+    return digits >= 5;
+  }
+
+  private static SpeakOptions speakOptions() {
+    return SpeakOptions.create()
+        .setQueueMode(SpeechController.QUEUE_MODE_INTERRUPT_AND_UNINTERRUPTIBLE_BY_NEW_SPEECH);
+  }
+
+  private static void say(Context context, Pipeline.FeedbackReturner pipeline, int resId) {
+    pipeline.returnFeedback(
+        EVENT_ID_UNTRACKED, Feedback.speech(context.getString(resId), speakOptions()));
+  }
+
+  private static void say(
+      Context context, Pipeline.FeedbackReturner pipeline, CharSequence text) {
+    pipeline.returnFeedback(EVENT_ID_UNTRACKED, Feedback.speech(text, speakOptions()));
+  }
+
+  /** The two stores: what this build copied, and what the user chose to keep. */
+  private enum Store {
+    HISTORY(R.string.pref_sergany_tools_history_key),
+    FAVOURITES(R.string.pref_sergany_tools_favourites_key);
+
+    final int keyResId;
+
+    Store(int keyResId) {
+      this.keyResId = keyResId;
+    }
+
+    static List<String> load(Context context, Store store) {
+      SharedPreferences prefs = SharedPreferencesUtils.getSharedPreferences(context);
+      String stored = prefs.getString(context.getString(store.keyResId), "");
+      List<String> entries = new ArrayList<>();
+      if (TextUtils.isEmpty(stored)) {
+        return entries;
+      }
+      for (String entry : stored.split(SEPARATOR)) {
+        if (!TextUtils.isEmpty(entry.trim())) {
+          entries.add(entry);
+        }
+      }
+      return entries;
+    }
+
+    static void add(Context context, Store store, String text) {
+      if (TextUtils.isEmpty(text)) {
+        return;
+      }
+      List<String> entries = load(context, store);
+      entries.remove(text);
+      entries.add(0, text);
+      while (entries.size() > STORE_MAX) {
+        entries.remove(entries.size() - 1);
+      }
+      SharedPreferencesUtils.getSharedPreferences(context)
+          .edit()
+          .putString(context.getString(store.keyResId), TextUtils.join(SEPARATOR, entries))
+          .apply();
+    }
+  }
+
+  /** Clears the focused field, and says so when there is nothing to clear. */
+  private static class ClearClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+    private final AccessibilityNodeInfoCompat node;
+
+    ClearClickListener(
+        Context context, Pipeline.FeedbackReturner pipeline, AccessibilityNodeInfoCompat node) {
+      this.context = context;
+      this.pipeline = pipeline;
+      this.node = node;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      if (!node.isEditable()) {
+        say(context, pipeline, R.string.sergany_tools_not_a_field);
+        return true;
+      }
+      Bundle arguments = new Bundle();
+      arguments.putCharSequence(
+          AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "");
+      boolean cleared = node.performAction(AccessibilityNodeInfoCompat.ACTION_SET_TEXT, arguments);
+      say(
+          context,
+          pipeline,
+          context.getString(
+              cleared ? R.string.sergany_tools_cleared : R.string.sergany_tools_clear_failed));
+      return true;
+    }
+  }
+
+  /** Copies the focused text to the clipboard and remembers it. */
+  private static class StoreClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+    private final String text;
+    private final Store store;
+    private final int confirmationResId;
+
+    StoreClickListener(
+        Context context,
+        Pipeline.FeedbackReturner pipeline,
+        String text,
+        Store store,
+        int confirmationResId) {
+      this.context = context;
+      this.pipeline = pipeline;
+      this.text = text;
+      this.store = store;
+      this.confirmationResId = confirmationResId;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      if (TextUtils.isEmpty(text)) {
+        say(context, pipeline, R.string.sergany_tools_no_text);
+        return true;
+      }
+      boolean copied = ClipboardUtils.copyToClipboard(context, text);
+      if (copied) {
+        Store.add(context, store, text);
+      }
+      say(
+          context,
+          pipeline,
+          context.getString(copied ? confirmationResId : R.string.sergany_tools_copy_failed));
+      return true;
+    }
+  }
+
+  /** Puts the focused text on the end of what is already on the clipboard. */
+  private static class AppendClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+    private final String text;
+
+    AppendClickListener(Context context, Pipeline.FeedbackReturner pipeline, String text) {
+      this.context = context;
+      this.pipeline = pipeline;
+      this.text = text;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      if (TextUtils.isEmpty(text)) {
+        say(context, pipeline, R.string.sergany_tools_no_text);
+        return true;
+      }
+      CharSequence existing = readClipboard(context);
+      if (existing == null) {
+        say(context, pipeline, R.string.sergany_tools_clipboard_unreadable);
+        return true;
+      }
+      String joined =
+          existing.length() == 0 ? text : existing.toString() + "\n" + text;
+      boolean copied = ClipboardUtils.copyToClipboard(context, joined);
+      if (copied) {
+        Store.add(context, Store.HISTORY, joined);
+      }
+      say(
+          context,
+          pipeline,
+          context.getString(copied ? R.string.sergany_tools_appended : R.string.sergany_tools_copy_failed));
+      return true;
+    }
+  }
+
+  /** Reads the clipboard, or returns null when the phone does not allow it. */
+  private static CharSequence readClipboard(Context context) {
+    try {
+      ClipboardManager clipboard =
+          (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+      if (clipboard == null || !clipboard.hasPrimaryClip()) {
+        return "";
+      }
+      ClipData clip = clipboard.getPrimaryClip();
+      if (clip == null || clip.getItemCount() == 0) {
+        return "";
+      }
+      CharSequence text = clip.getItemAt(0).coerceToText(context);
+      return text == null ? "" : text;
+    } catch (RuntimeException error) {
+      return null;
+    }
+  }
+
+  /** Copies a stored text back to the clipboard, ready to paste. */
+  private static class CopyEntryClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+    private final String entry;
+
+    CopyEntryClickListener(Context context, Pipeline.FeedbackReturner pipeline, String entry) {
+      this.context = context;
+      this.pipeline = pipeline;
+      this.entry = entry;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      boolean copied = ClipboardUtils.copyToClipboard(context, entry);
+      Store.add(context, Store.HISTORY, entry);
+      say(
+          context,
+          pipeline,
+          context.getString(copied ? R.string.sergany_tools_copied : R.string.sergany_tools_copy_failed));
+      return true;
+    }
+  }
+
+  /** Shows Android's own keyboard picker. */
+  private static class KeyboardClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+
+    KeyboardClickListener(Context context, Pipeline.FeedbackReturner pipeline) {
+      this.context = context;
+      this.pipeline = pipeline;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      InputMethodManager inputMethodManager =
+          (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+      if (inputMethodManager == null) {
+        say(context, pipeline, R.string.sergany_tools_keyboard_failed);
+        return true;
+      }
+      say(context, pipeline, R.string.sergany_tools_keyboard_opening);
+      inputMethodManager.showInputMethodPicker();
+      return true;
+    }
+  }
+
+  /** Moves the reading focus to a link, a number or a clickable item on the screen. */
+  private static class FocusClickListener implements OnContextMenuItemClickListener {
+    private final Pipeline.FeedbackReturner pipeline;
+    private final AccessibilityNodeInfoCompat target;
+
+    FocusClickListener(Pipeline.FeedbackReturner pipeline, AccessibilityNodeInfoCompat target) {
+      this.pipeline = pipeline;
+      this.target = target;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      target.performAction(AccessibilityNodeInfoCompat.ACTION_ACCESSIBILITY_FOCUS);
+      return true;
+    }
+  }
+}'''
+
+copy_new(MENURULES + 'RuleSerganyTools.java', TOOLS_JAVA)
+
+sub('talkback/src/main/res/values/integers.xml',
+    '    <item name="split_reading_menu" type="id" />',
+    '    <item name="split_reading_menu" type="id" />\n'
+    '    <item name="sergany_tools_menu" type="id" />')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '    RULE_SPLIT_READING(R.id.split_reading_menu);',
+    '    RULE_SPLIT_READING(R.id.split_reading_menu),\n'
+    '    RULE_SERG_TOOLS(R.id.sergany_tools_menu);')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '  private final NodeMenuRule ruleSplitReading;',
+    '  private final NodeMenuRule ruleSplitReading;\n'
+    '  private final NodeMenuRule ruleSerganyTools;')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '    ruleSplitReading = new RuleSplitReading(pipeline);',
+    '    ruleSplitReading = new RuleSplitReading(pipeline);\n'
+    '    ruleSerganyTools = new RuleSerganyTools(pipeline);')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '      case RULE_SPLIT_READING -> ruleSplitReading;',
+    '      case RULE_SPLIT_READING -> ruleSplitReading;\n'
+    '      case RULE_SERG_TOOLS -> ruleSerganyTools;')
+
+sub('talkback/src/main/java/com/google/android/accessibility/talkback/contextmenu/'
+    'TalkbackMenuProcessor.java',
+    '    // Split reading\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.split_reading_menu, R.string.title_sergany_split_reading,\n'
+    '        ORDER_NAVIGATION);',
+    '    // Split reading\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.split_reading_menu, R.string.title_sergany_split_reading,\n'
+    '        ORDER_NAVIGATION);\n'
+    '    // Sergany tools\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.sergany_tools_menu, R.string.title_sergany_tools, ORDER_ACTIONS);')
+
+sub(MENURULES + 'NodeMenuRuleProcessor.java',
+    '      if (rule == MenuRules.RULE_GRANULARITY\n'
+    '          || rule == MenuRules.RULE_SPLIT_READING',
+    '      if (rule == MenuRules.RULE_GRANULARITY\n'
+    '          || rule == MenuRules.RULE_SPLIT_READING\n'
+    '          || rule == MenuRules.RULE_SERG_TOOLS')
+
+sub(STRINGS,
+    '  <string name="sergany_split_mode_hint">Open Split reading again to hear the text split this way.</string>',
+    '  <string name="sergany_split_mode_hint">Open Split reading again to hear the text split this way.</string>\n'
+    '  <string name="title_pref_sergany_tools">Sergany tools menu</string>\n'
+    '  <string name="summary_pref_sergany_tools">The text tools in one place: clear the field, copy, add to the clipboard, favourites, choose the keyboard, and the links and numbers on the screen</string>\n'
+    '  <string name="pref_sergany_tools_key">pref_sergany_tools_key</string>\n'
+    '  <string name="pref_sergany_tools_history_key">pref_sergany_tools_history_key</string>\n'
+    '  <string name="pref_sergany_tools_favourites_key">pref_sergany_tools_favourites_key</string>\n'
+    '  <string name="title_sergany_tools">Sergany tools</string>\n'
+    '  <string name="sergany_tools_clear">Clear this field</string>\n'
+    '  <string name="sergany_tools_copy">Copy this text</string>\n'
+    '  <string name="sergany_tools_append">Add this text to the clipboard</string>\n'
+    '  <string name="sergany_tools_save">Save this text to favourites</string>\n'
+    '  <string name="sergany_tools_keyboard">Choose keyboard</string>\n'
+    '  <string name="sergany_tools_keyboard_opening">Opening the keyboard list</string>\n'
+    '  <string name="sergany_tools_keyboard_failed">Could not open the keyboard list</string>\n'
+    '  <string name="sergany_tools_history_prefix">Clipboard: %1$s</string>\n'
+    '  <string name="sergany_tools_favourite_prefix">Favourite: %1$s</string>\n'
+    '  <string name="sergany_tools_link_prefix">Link: %1$s</string>\n'
+    '  <string name="sergany_tools_number_prefix">Number: %1$s</string>\n'
+    '  <string name="sergany_tools_not_a_field">This is not a text field</string>\n'
+    '  <string name="sergany_tools_cleared">Field cleared</string>\n'
+    '  <string name="sergany_tools_clear_failed">Could not clear the field</string>\n'
+    '  <string name="sergany_tools_copied">Copied</string>\n'
+    '  <string name="sergany_tools_saved">Saved to favourites</string>\n'
+    '  <string name="sergany_tools_appended">Added to the clipboard</string>\n'
+    '  <string name="sergany_tools_copy_failed">Could not copy</string>\n'
+    '  <string name="sergany_tools_clipboard_unreadable">The phone did not let TalkBack read the clipboard</string>\n'
+    '  <string name="sergany_tools_no_text">No text here</string>')
+
+sub('talkback/src/main/res/values/bools.xml',
+    '    <bool name="pref_sergany_split_reading_default">true</bool>',
+    '    <bool name="pref_sergany_split_reading_default">true</bool>\n'
+    '    <bool name="pref_sergany_tools_default">true</bool>')
+
+sub('talkback/src/main/res/xml/advanced_preferences.xml',
+    '        android:title="@string/title_pref_sergany_split_reading" />\n',
+    '        android:title="@string/title_pref_sergany_split_reading" />\n'
+    '    <com.google.android.accessibility.material.preference.AccessibilitySuiteSwitchPreference\n'
+    '        android:defaultValue="@bool/pref_sergany_tools_default"\n'
+    '        android:key="@string/pref_sergany_tools_key"\n'
+    '        android:summary="@string/summary_pref_sergany_tools"\n'
+    '        android:title="@string/title_pref_sergany_tools" />\n')
 
 
 print(
