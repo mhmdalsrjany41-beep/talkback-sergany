@@ -5,6 +5,20 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- The crash recorder is now in the stock build. Reason: stock-r4 was published with no recorder in
+  it at all, neither the classes nor the launcher entry. The two source files sat one directory too
+  deep for the overlay mapping, so they were copied to a directory nothing compiles, and
+  patches/diagnostics.py was called by neither build script.
+- patches/diagnostics.py resolves overlay files from overlay/, not overlay/talkback/. Reason: the
+  overlay mirrors the tree from the module down, so stripping overlay/talkback/ left the files one
+  module too high.
+- The application element carries android:label="@string/talkback_title". Reason: with no label,
+  Settings and the launcher list the app as com.sergany.talkback.
+- The braille display module no longer requires android.hardware.usb.host. Reason: a required
+  feature hides the app from any device without a USB host controller.
+- Corrected the lite build note about braille. The braille libraries are loaded from static
+  initialisers in BrlttyEncoder and LouisTranslation, which run when a braille display is used, not
+  during service startup; the earlier note said the service loads them at startup.
 - Two identity defects fixed in patches/packaging.py. The braille keyboard module asked for a
   permission named after Google's package, and the tutorial exit button was matched by a view id
   in Google's package. Both are wrong once the app is renamed, and neither is expected to be the
