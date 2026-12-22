@@ -12,7 +12,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Debug;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -62,7 +61,7 @@ public class SerganyCrashActivity extends Activity {
     guarded("Our service component, as the system has it", this::serviceInfoText);
     guarded("Our services that are running", this::runningText);
     guarded("Device", this::deviceText);
-    guarded("Memory", this::memoryText);
+    guarded("Google TalkBack on this phone", this::googleTalkbackText);
 
     String crash = SerganyCrashLog.read(this);
     int runs = SerganyCrashLog.countCrashes(this);
@@ -213,6 +212,10 @@ public class SerganyCrashActivity extends Activity {
           .append(", description: ")
           .append(info.getDescription() == null ? "none" : info.getDescription())
           .append('\n');
+      String trace = traceOf(info);
+      if (!trace.isEmpty()) {
+        out.append("  trace the system kept:\n").append(trace).append('\n');
+      }
     }
     return out.toString().trim();
   }
@@ -371,35 +374,53 @@ public class SerganyCrashActivity extends Activity {
     return out.toString().trim();
   }
 
-  private String memoryText() {
-    ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-    if (activityManager == null) {
-      return "no activity manager on this device";
+  /**
+   * The trace the system kept for this exit, when it kept one. It comes from the platform rather
+   * than from our handler, so it covers a crash that happened before the handler was installed.
+   */
+  private static String traceOf(ApplicationExitInfo info) {
+    java.io.InputStream stream = null;
+    try {
+      stream = info.getTraceInputStream();
+      if (stream == null) {
+        return "";
+      }
+      byte[] data = new byte[4096];
+      int read = 0;
+      while (read < data.length) {
+        int count = stream.read(data, read, data.length - read);
+        if (count < 0) {
+          break;
+        }
+        read += count;
+      }
+      return new String(data, 0, read, "UTF-8").trim();
+    } catch (Throwable e) {
+      return "could not be read: " + e;
+    } finally {
+      if (stream != null) {
+        try {
+          stream.close();
+        } catch (Throwable ignored) {
+          // Nothing to close.
+        }
+      }
     }
-    ActivityManager.MemoryInfo device = new ActivityManager.MemoryInfo();
-    activityManager.getMemoryInfo(device);
-    android.os.Debug.MemoryInfo mine = new android.os.Debug.MemoryInfo();
-    Debug.getMemoryInfo(mine);
-    Runtime runtime = Runtime.getRuntime();
-    return "device available: "
-        + mb(device.availMem)
-        + ", total: "
-        + mb(device.totalMem)
-        + ", threshold: "
-        + mb(device.threshold)
-        + ", lowMemory: "
-        + device.lowMemory
-        + "\nthis process totalPss: "
-        + (mine.getTotalPss() / 1024)
-        + " MB"
-        + "\njava heap used: "
-        + mb(runtime.totalMemory() - runtime.freeMemory())
-        + " of "
-        + mb(runtime.maxMemory());
   }
 
-  private static String mb(long bytes) {
-    return (bytes / (1024 * 1024)) + " MB";
+  /** Whether Google's TalkBack is a system app here, which decides what its working proves. */
+  private String googleTalkbackText() {
+    String google = "com.google.android.marvin.talkback";
+    try {
+      ApplicationInfo info = getPackageManager().getApplicationInfo(google, 0);
+      PackageInfo packageInfo = getPackageManager().getPackageInfo(google, 0);
+      boolean system =
+          (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+              || (info.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0;
+      return "installed: yes\nsystem app: " + system + "\nversionName: " + packageInfo.versionName;
+    } catch (PackageManager.NameNotFoundException e) {
+      return "not installed";
+    }
   }
 
   @SuppressWarnings("deprecation")
