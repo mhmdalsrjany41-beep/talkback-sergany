@@ -25,11 +25,12 @@ jobs:
           cp -a /tmp/tbx/talkback-*/. src/
           echo "files: $(find src -type f | wc -l)"
 
-      - name: Apply build changes
+      - name: Apply the fork's changes
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o /tmp/features.py "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/patches/features.py"
-          python3 /tmp/features.py
+          curl -fsSL --retry 3 -o /tmp/fork.zip "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/${GITHUB_SHA}"
+          unzip -q /tmp/fork.zip -d /tmp/fork
+          python3 /tmp/fork/*/patches/features.py
           grep -n 'talkbackApplicationId' src/shared.gradle
           grep -n 'versionCode TB_VERSION_CODE\|signingConfigs' src/build.gradle
 
