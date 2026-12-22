@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -61,9 +62,14 @@ public class SerganyCrashActivity extends Activity {
     guarded("Our service component, as the system has it", this::serviceInfoText);
     guarded("Our services that are running", this::runningText);
     guarded("Device", this::deviceText);
+    guarded("Memory", this::memoryText);
 
     String crash = SerganyCrashLog.read(this);
-    section("Last crash", crash.isEmpty() ? NO_CRASH : crash);
+    int runs = SerganyCrashLog.countCrashes(this);
+    section(
+        "Last crash",
+        "recorder ran " + runs + (runs == 1 ? " time" : " times") + "\n"
+            + (crash.isEmpty() ? NO_CRASH : crash));
 
     TextView text = new TextView(this);
     text.setText(report.toString());
@@ -363,6 +369,37 @@ public class SerganyCrashActivity extends Activity {
       out.append("none of our services are running\n");
     }
     return out.toString().trim();
+  }
+
+  private String memoryText() {
+    ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+    if (activityManager == null) {
+      return "no activity manager on this device";
+    }
+    ActivityManager.MemoryInfo device = new ActivityManager.MemoryInfo();
+    activityManager.getMemoryInfo(device);
+    android.os.Debug.MemoryInfo mine = new android.os.Debug.MemoryInfo();
+    Debug.getMemoryInfo(mine);
+    Runtime runtime = Runtime.getRuntime();
+    return "device available: "
+        + mb(device.availMem)
+        + ", total: "
+        + mb(device.totalMem)
+        + ", threshold: "
+        + mb(device.threshold)
+        + ", lowMemory: "
+        + device.lowMemory
+        + "\nthis process totalPss: "
+        + (mine.getTotalPss() / 1024)
+        + " MB"
+        + "\njava heap used: "
+        + mb(runtime.totalMemory() - runtime.freeMemory())
+        + " of "
+        + mb(runtime.maxMemory());
+  }
+
+  private static String mb(long bytes) {
+    return (bytes / (1024 * 1024)) + " MB";
   }
 
   @SuppressWarnings("deprecation")
