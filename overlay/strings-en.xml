@@ -58,3 +58,6 @@
     <string name="title_pref_shortcut_two_step_down_right">Swipe down then right</string>
     <string name="title_pref_shortcut_two_step_up_left">Swipe up then left</string>
     <string name="title_pref_shortcut_two_step_up_right">Swipe up then right</string>
+    <string name="title_pref_sergany_sounds">Sergany sounds</string>
+    <string name="summary_pref_sergany_sounds">Use the fork\'s own short navigation, focus, click and list sounds instead of TalkBack\'s</string>
+    <string name="pref_sergany_sounds_key">pref_sergany_sounds_key</string>
