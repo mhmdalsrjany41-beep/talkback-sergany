@@ -934,6 +934,15 @@ sub('talkback/src/main/res/xml/advanced_preferences.xml',
 
 # The files the fork adds, then the strings every feature above refers to.
 copy_overlay()
+
+# The crash recorder is diagnostics rather than a feature, so it is wired here too; copy_overlay()
+# has already put the two source files in place. Without it a build that will not start says
+# nothing at all.
+_spec = importlib.util.spec_from_file_location(
+    'fork_diagnostics', fork / 'patches' / 'diagnostics.py')
+_diagnostics = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_diagnostics)
+_diagnostics.apply(root, fork)
 append_strings('talkback/src/main/res/values/strings.xml', 'strings-en.xml')
 append_strings('talkback/src/main/res/values-ar/strings.xml', 'strings-ar.xml')
 
