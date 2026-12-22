@@ -1,0 +1,71 @@
+name: smoke-test-apk
+
+# Installs a published APK on an Android emulator, switches the TalkBack accessibility service on
+# the way the system does, and reports whether the service actually started. A build reached the
+# phone with a service that would not start, so no build goes out again without this.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that holds the APK
+        required: true
+        default: r45
+      asset:
+        description: APK file name inside that release
+        required: true
+        default: TalkBack-Sergany-lite-r45.apk
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Download the APK under test
+        run: |
+          set -euo pipefail
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${{ inputs.tag }}/${{ inputs.asset }}"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/app.apk" "$url"
+          ls -l "$RUNNER_TEMP/app.apk"
+          shasum -a 256 "$RUNNER_TEMP/app.apk"
+
+      - name: Start the accessibility service on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: arm64-v8a
+          target: google_apis
+          disable-animations: true
+          script: |
+            set -uo pipefail
+            adb install -r "$RUNNER_TEMP/app.apk" || { echo "VERDICT: install failed"; exit 1; }
+            adb shell settings put secure enabled_accessibility_services com.sergany.talkback/com.google.android.marvin.talkback.TalkBackService
+            adb shell settings put secure accessibility_enabled 1
+            sleep 30
+            adb shell dumpsys accessibility > "$RUNNER_TEMP/dumpsys.txt" 2>&1 || true
+            adb logcat -d > "$RUNNER_TEMP/logcat.txt" 2>&1 || true
+            echo "--- service state ---"
+            grep -A6 "Service\[" "$RUNNER_TEMP/dumpsys.txt" | head -30 || true
+            echo "--- process ---"
+            pid="$(adb shell pidof com.sergany.talkback | tr -d '\r')"
+            echo "pid=${pid:-none}"
+            echo "--- crash lines ---"
+            grep -nE "FATAL EXCEPTION|UnsatisfiedLinkError" "$RUNNER_TEMP/logcat.txt" | head -20 || true
+            bound="$(grep -c "bound=true" "$RUNNER_TEMP/dumpsys.txt" || true)"
+            echo "bound entries: $bound"
+            if [ -z "$pid" ]; then echo "VERDICT: the service process is not running"; exit 1; fi
+            if [ "$bound" = "0" ]; then echo "VERDICT: the service never bound"; exit 1; fi
+            echo "VERDICT: the service is running and bound"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logs
+          path: |
+            ${{ runner.temp }}/dumpsys.txt
+            ${{ runner.temp }}/logcat.txt
+          if-no-files-found: warn
