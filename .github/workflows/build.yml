@@ -19,10 +19,10 @@ jobs:
       - name: Fetch stock TalkBack at the pinned commit
         run: |
           set -euo pipefail
-          curl -fsSL -o /tmp/tb.zip "https://codeload.github.com/google/talkback/zip/229212fdf5842191d0a93fc95d9ca1423b346866"
+          curl -fsSL --retry 3 -o /tmp/tb.zip "https://codeload.github.com/google/talkback/zip/229212fdf5842191d0a93fc95d9ca1423b346866"
           mkdir -p src /tmp/tbx
           unzip -q /tmp/tb.zip -d /tmp/tbx
-          mv /tmp/tbx/talkback-*/. src/
+          cp -a /tmp/tbx/talkback-*/. src/
           echo "files: $(find src -type f | wc -l)"
 
       - name: Apply build changes
