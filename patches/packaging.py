@@ -95,6 +95,33 @@ def apply(root):
         '     android:enableOnBackInvokedCallback="true"\n'
         '     android:label="@string/talkback_title"\n')
 
+    # A direct-boot accessibility service is eligible to be bound before the first unlock. Nothing in
+    # this app needs to run that early, and a mishandled early bind is one explanation for a service
+    # that never binds, so the service and the label provider give it up.
+    sub('talkback/src/main/AndroidManifest.xml',
+        '            android:name="com.google.android.marvin.talkback.TalkBackService"\n'
+        '            android:exported="true"\n'
+        '            android:label="@string/talkback_title"\n'
+        '            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"\n'
+        '            android:settingsActivity="com.android.talkback.TalkBackPreferencesActivity"\n'
+        '            android:directBootAware="true">',
+        '            android:name="com.google.android.marvin.talkback.TalkBackService"\n'
+        '            android:exported="true"\n'
+        '            android:label="@string/talkback_title"\n'
+        '            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"\n'
+        '            android:settingsActivity="com.android.talkback.TalkBackPreferencesActivity"\n'
+        '            android:directBootAware="false">')
+
+    sub('talkback/src/main/AndroidManifest.xml',
+        '            android:name="com.google.android.accessibility.talkback.labeling.LabelProvider"\n'
+        '            android:authorities="${applicationId}.providers.LabelProvider"\n'
+        '            android:exported="true"\n'
+        '            android:directBootAware="true" />',
+        '            android:name="com.google.android.accessibility.talkback.labeling.LabelProvider"\n'
+        '            android:authorities="${applicationId}.providers.LabelProvider"\n'
+        '            android:exported="true"\n'
+        '            android:directBootAware="false" />')
+
     # A braille display over USB is an extra, not a requirement: a required feature hides the app
     # from every device without a USB host controller.
     sub('braille/brailledisplay/src/phone/AndroidManifest.xml',
