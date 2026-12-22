@@ -1,5 +1,7 @@
 """Strips the braille native libraries and the unused translations for the lite build.
 
+The APK is assembled by the root module, so that is where the packaging rules go.
+
 The lite APK is the same app without braille: libbrlttywrap, liblouis and liblouiswrap are not
 packaged, and the resource table keeps Arabic and English only, which is most of its size. It runs
 after the full build, so one run publishes both.
@@ -7,7 +9,7 @@ after the full build, so one run publishes both.
 
 import pathlib
 
-BUILD_GRADLE = pathlib.Path('src/talkback/build.gradle')
+BUILD_GRADLE = pathlib.Path('src/build.gradle')
 
 LITE = '''
 // Lite build: no braille native libraries, Arabic and English only.
