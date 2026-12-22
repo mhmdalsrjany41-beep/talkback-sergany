@@ -68,3 +68,23 @@ def apply(root):
         '        }\n'
         '    }\n\n'
         '    productFlavors {\n        phone {')
+
+    # The braille keyboard module asks for a permission named after Google package, which a
+    # renamed app does not declare. Ask for the app own permission instead.
+    sub('braille/brailleime/src/phone/AndroidManifest.xml',
+        'com.google.android.marvin.talkback.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION',
+        '${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')
+
+    # The tutorial exit button is matched by a view id that names Google package, which never
+    # matches in a renamed app. Build the id from the package this app is installed as.
+    sub('talkback/src/main/java/com/google/android/accessibility/talkback/TalkBackExitController.java',
+        '  private static final String EXIT_BUTTON_RES_NAME =\n'
+        '      "com.google.android.marvin.talkback:id/training_exit_talkback_button";',
+        '  /** The tutorial exit button, in the package this app is installed as. */\n'
+        '  private String exitButtonResName() {\n'
+        '    return service.getPackageName() + ":id/training_exit_talkback_button";\n'
+        '  }')
+
+    sub('talkback/src/main/java/com/google/android/accessibility/talkback/TalkBackExitController.java',
+        '        targetNode = TextUtils.equals(viewResIdName, EXIT_BUTTON_RES_NAME) ? node : null;',
+        '        targetNode = TextUtils.equals(viewResIdName, exitButtonResName()) ? node : null;')
