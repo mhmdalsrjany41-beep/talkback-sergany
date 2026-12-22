@@ -1,0 +1,138 @@
+name: build-stock-talkback-sergany
+
+# Builds stock TalkBack with only the packaging edits: the rename, the version code, the signing and
+# Arabic and English resources. This is the bisect build, so it carries none of the fork feature
+# code. One signed APK, published as stock-r<N>.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+      - name: Fetch stock TalkBack at the pinned commit
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/tb.zip "https://codeload.github.com/google/talkback/zip/229212fdf5842191d0a93fc95d9ca1423b346866"
+          mkdir -p src /tmp/tbx
+          unzip -q /tmp/tb.zip -d /tmp/tbx
+          cp -a /tmp/tbx/talkback-*/. src/
+          echo "files: $(find src -type f | wc -l)"
+
+      - name: Apply the fork's changes
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/fork.zip "https://codeload.github.com/${GITHUB_REPOSITORY}/zip/${GITHUB_SHA}"
+          unzip -q /tmp/fork.zip -d /tmp/fork
+          python3 /tmp/fork/*/patches/stock.py
+          grep -n 'talkbackApplicationId' src/shared.gradle
+          grep -n 'versionCode TB_VERSION_CODE\|signingConfigs' src/build.gradle
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: NDK r21e (the version the braille native code pins)
+        run: |
+          set -euo pipefail
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/platforms"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+          curl -fsSL --retry 3 -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip
+          mkdir -p "$ANDROID_SDK_ROOT/ndk"
+          unzip -q /tmp/ndk.zip -d "$ANDROID_SDK_ROOT/ndk"
+          mv "$ANDROID_SDK_ROOT/ndk/android-ndk-r21e" "$ANDROID_SDK_ROOT/ndk/21.4.7075529"
+          cat "$ANDROID_SDK_ROOT/ndk/21.4.7075529/source.properties"
+
+      - name: Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Release keystore
+        env:
+          TB_KEYSTORE_BASE64: ${{ secrets.TB_KEYSTORE_BASE64 }}
+          TB_KEYSTORE_PASSWORD: ${{ secrets.TB_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$TB_KEYSTORE_BASE64" || { echo "secret TB_KEYSTORE_BASE64 is empty"; exit 1; }
+          printf '%s' "$TB_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tb-release.jks"
+          ls -l "$RUNNER_TEMP/tb-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/tb-release.jks" -storepass "$TB_KEYSTORE_PASSWORD" -alias talkback | tail -n 4
+
+      - name: Apply the lite packaging
+        run: python3 /tmp/fork/*/patches/lite.py
+
+      - name: Build phone release APK
+        env:
+          TB_KEYSTORE: ${{ runner.temp }}/tb-release.jks
+          TB_KEYSTORE_PASSWORD: ${{ secrets.TB_KEYSTORE_PASSWORD }}
+          TB_KEY_PASSWORD: ${{ secrets.TB_KEYSTORE_PASSWORD }}
+          TB_KEY_ALIAS: talkback
+          TB_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -uo pipefail
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > src/local.properties
+          set +e
+          ( cd src && gradle --no-daemon --stacktrace assemblePhoneRelease ) > /tmp/gradle.log 2>&1
+          status=$?
+          set -e
+          echo "gradle exit code: $status"
+          tail -n 40 /tmp/gradle.log
+          echo "TB_BUILD_STATUS=$status" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Publish the build log when the build fails
+        if: always() && env.TB_BUILD_STATUS != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tail -n 400 /tmp/gradle.log > "gradle-log-r${GITHUB_RUN_NUMBER}.txt" || true
+          gh release create "log-r${GITHUB_RUN_NUMBER}" "gradle-log-r${GITHUB_RUN_NUMBER}.txt" --repo "$GITHUB_REPOSITORY" --title "Build log r${GITHUB_RUN_NUMBER}" --notes "Gradle output of run ${GITHUB_RUN_NUMBER}."
+
+      - name: Stop if the build failed
+        if: env.TB_BUILD_STATUS != '0'
+        run: |
+          echo "gradle failed; see the log release for this run"
+          exit 1
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK=$(find src -path '*outputs/apk/phone/release/*.apk' | head -n 1)
+          echo "APK=$APK"
+          test -f "$APK"
+          BT="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          echo "----- badging -----"
+          "$BT/aapt2" dump badging "$APK" | head -n 30
+          echo "----- signature -----"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          echo "----- native libraries -----"
+          unzip -l "$APK" | grep -E 'lib/[^/]+/.*\.so' | awk '{print $4}' | sort
+          echo "----- sha256 -----"
+          sha256sum "$APK" | tee apk.sha256
+          stat -c '%s bytes' "$APK"
+          NAME="TalkBack-Sergany-stock-r${GITHUB_RUN_NUMBER}.apk"
+          cp "$APK" "$NAME"
+          echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: talkback-sergany-stock-apk
+          path: TalkBack-Sergany-*.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "stock-r${GITHUB_RUN_NUMBER}" "$APK_NAME" apk.sha256 --repo "$GITHUB_REPOSITORY" --title "TalkBack Sergany stock r${GITHUB_RUN_NUMBER}" --notes "Signed phone APK built from google/talkback commit 229212fdf5842191d0a93fc95d9ca1423b346866. Package com.sergany.talkback, versionCode ${GITHUB_RUN_NUMBER}."
