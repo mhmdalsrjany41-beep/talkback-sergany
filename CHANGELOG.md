@@ -5,6 +5,18 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- Two identity defects fixed in patches/packaging.py. The braille keyboard module asked for a
+  permission named after Google's package, and the tutorial exit button was matched by a view id
+  in Google's package. Both are wrong once the app is renamed, and neither is expected to be the
+  startup fault, which is why they are recorded as defects rather than as a fix.
+  Hypothesis stated before the build: if a hardcoded old package name is what stops the service,
+  these two were the last ones and stock-r2 will start. If stock-r2 still fails, the cause is not
+  our identity changes, and the next step is the error text from the phone rather than another
+  variant.
+- Leading explanation for every failed build, not yet confirmed: his phone is a realme C53 on
+  Android 15, and Android 13 and later block an accessibility service for an app installed from a
+  file until the user allows restricted settings for it in App info. That would explain why stock
+  failed exactly like the feature build. Source: support.google.com/android/answer/12623953.
 - Stock bisect build (stock-r1): stock TalkBack with only the packaging edits, Arabic and English
   resources, every native library. Reason: both lite builds failed to start on the phone and we
   could not tell whether the fork features or the packaging were at fault. This build separates
