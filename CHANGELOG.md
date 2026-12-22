@@ -5,6 +5,14 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- The diagnostic screen now prints what Android thinks of the accessibility service, starting with
+  the app-op that decides whether the service may bind at all. Reason: he switched the service on,
+  it stayed on, and nothing happened. On Android 11 the system skips an accessibility service whose
+  app-op is not allowed and logs nothing the app can see, so the app-op is the first thing to read.
+  The screen prints the bind op and the access-accessibility op by their public op strings, wrapped,
+  so a platform without the op says so instead of failing. Then the enabled-services string whole,
+  accessibility_enabled, the enabled and installed lists, our component as the system has it, our
+  running services, and the device.
 - The crash recorder is now in the stock build. Reason: stock-r4 was published with no recorder in
   it at all, neither the classes nor the launcher entry. The two source files sat one directory too
   deep for the overlay mapping, so they were copied to a directory nothing compiles, and
