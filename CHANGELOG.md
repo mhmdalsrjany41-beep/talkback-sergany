@@ -5,6 +5,13 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
+- The service leaves a breadcrumb, and the screen reads it beside Android's record of why the
+  process ended. Reason: he switched the service on, it stayed on, and nothing happened, so from the
+  app alone we cannot tell "never created" from "created and died". TalkBackService.onCreate and
+  onServiceConnected append one line each, time, uptime, pid and what happened, to a file beside the
+  crash file; the screen counts those lines and prints
+  ActivityManager.getHistoricalProcessExitReasons with Process.getStartUptimeMillis, so the
+  breadcrumb timestamps can be compared against the process that is running now.
 - The diagnostic screen now prints what Android thinks of the accessibility service, starting with
   the app-op that decides whether the service may bind at all. Reason: he switched the service on,
   it stayed on, and nothing happened. On Android 11 the system skips an accessibility service whose
