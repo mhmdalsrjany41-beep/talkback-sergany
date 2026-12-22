@@ -5,12 +5,11 @@ its hypothesis written down before the build, and the build number that proved o
 
 ## 2026-12-22
 
-- The accessibility service and the label provider are no longer direct boot aware. Hypothesis
-  stated before the build: a direct-boot service may be bound before the first unlock, very few
-  third-party apps declare it, and if ColorOS 11 mishandles that early bind the service lands in the
-  crashed set and never binds again until the switch is toggled, which is what he sees. Nothing in
-  this app needs to run before first unlock, so the attribute costs nothing. If run 9 binds and
-  speaks, this was it; if it does not, the instrument says where the service died.
+- The exit reasons now carry the system's own description and, when the system keeps one, the trace
+  it recorded, and the screen says whether Google's TalkBack is a system app on this phone. Reason:
+  for a Java crash the system's description names the exception class even when our handler never
+  ran, which is the one thing our own recorder cannot tell us; and if Google's TalkBack is
+  preinstalled then "it works" says nothing about a sideloaded TalkBack being accepted.
 - The recorder could not write a crash, and that is why every reading came back empty. install()
   captured getApplicationContext() inside attachBaseContext, where it is null on API 30, so the
   first real crash threw a NullPointerException inside the handler instead of recording. Fixed: the
@@ -20,38 +19,6 @@ its hypothesis written down before the build, and the build number that proved o
 - TalkBackService writes a breadcrumb from a static initialiser, with no Context at all, so the
   screen can tell a crash during class initialisation from one in onCreate from a service that was
   never reached.
-- The screen prints the device memory and our own totalPss. Reason: two LOW_MEMORY kills happened
-  while he was reading a plain text screen with the service off, and the numbers say whether that is
-  the phone or the app.
-- The service leaves a breadcrumb, and the screen reads it beside Android's record of why the
-  process ended. Reason: he switched the service on, it stayed on, and nothing happened, so from the
-  app alone we cannot tell "never created" from "created and died". TalkBackService.onCreate and
-  onServiceConnected append one line each, time, uptime, pid and what happened, to a file beside the
-  crash file; the screen counts those lines and prints
-  ActivityManager.getHistoricalProcessExitReasons with Process.getStartUptimeMillis, so the
-  breadcrumb timestamps can be compared against the process that is running now.
-- The diagnostic screen now prints what Android thinks of the accessibility service, starting with
-  the app-op that decides whether the service may bind at all. Reason: he switched the service on,
-  it stayed on, and nothing happened. On Android 11 the system skips an accessibility service whose
-  app-op is not allowed and logs nothing the app can see, so the app-op is the first thing to read.
-  The screen prints the bind op and the access-accessibility op by their public op strings, wrapped,
-  so a platform without the op says so instead of failing. Then the enabled-services string whole,
-  accessibility_enabled, the enabled and installed lists, our component as the system has it, our
-  running services, and the device.
-- The crash recorder is now in the stock build. Reason: stock-r4 was published with no recorder in
-  it at all, neither the classes nor the launcher entry. The two source files sat one directory too
-  deep for the overlay mapping, so they were copied to a directory nothing compiles, and
-  patches/diagnostics.py was called by neither build script.
-- patches/diagnostics.py resolves overlay files from overlay/, not overlay/talkback/. Reason: the
-  overlay mirrors the tree from the module down, so stripping overlay/talkback/ left the files one
-  module too high.
-- The application element carries android:label="@string/talkback_title". Reason: with no label,
-  Settings and the launcher list the app as com.sergany.talkback.
-- The braille display module no longer requires android.hardware.usb.host. Reason: a required
-  feature hides the app from any device without a USB host controller.
-- Corrected the lite build note about braille. The braille libraries are loaded from static
-  initialisers in BrlttyEncoder and LouisTranslation, which run when a braille display is used, not
-  during service startup; the earlier note said the service loads them at startup.
 - Two identity defects fixed in patches/packaging.py. The braille keyboard module asked for a
   permission named after Google's package, and the tutorial exit button was matched by a view id
   in Google's package. Both are wrong once the app is renamed, and neither is expected to be the
