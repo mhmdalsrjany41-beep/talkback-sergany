@@ -88,3 +88,15 @@ def apply(root):
     sub('talkback/src/main/java/com/google/android/accessibility/talkback/TalkBackExitController.java',
         '        targetNode = TextUtils.equals(viewResIdName, EXIT_BUTTON_RES_NAME) ? node : null;',
         '        targetNode = TextUtils.equals(viewResIdName, exitButtonResName()) ? node : null;')
+
+    # With no label the app is listed by its package name in Settings and in the launcher.
+    sub('src/main/AndroidManifest.xml',
+        '     android:enableOnBackInvokedCallback="true"\n',
+        '     android:enableOnBackInvokedCallback="true"\n'
+        '     android:label="@string/talkback_title"\n')
+
+    # A braille display over USB is an extra, not a requirement: a required feature hides the app
+    # from every device without a USB host controller.
+    sub('braille/brailledisplay/src/phone/AndroidManifest.xml',
+        '<uses-feature android:name="android.hardware.usb.host" />',
+        '<uses-feature android:name="android.hardware.usb.host" android:required="false" />')
