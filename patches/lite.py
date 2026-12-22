@@ -17,8 +17,8 @@ android {
             excludes += ['**/libbrlttywrap.so', '**/liblouis.so', '**/liblouiswrap.so']
         }
     }
-    androidResources {
-        localeFilters += ['ar', 'en']
+    defaultConfig {
+        resourceConfigurations += ['ar', 'en']
     }
 }
 '''
