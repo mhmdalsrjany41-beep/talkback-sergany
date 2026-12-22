@@ -7,6 +7,8 @@ it from 27 MB to under 2 MB, which is what brings the build under the size a cha
 Every native library stays. TalkBack starts braille during service startup and loads its two
 braille libraries from static initialisers, so removing them stops the accessibility service from
 running at all. The build that removed them would not start on the phone.
+
+x86_64 is packed as well, so the emulator test can run the shipped APK on a Linux runner.
 """
 
 import pathlib
@@ -18,6 +20,9 @@ LITE = '''
 android {
     defaultConfig {
         resourceConfigurations += ['ar', 'en']
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
     }
 }
 '''
