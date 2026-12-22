@@ -49,3 +49,5 @@
     <string name="title_pref_shortcut_two_step_up_left">سحب لأعلى ثم لليسار</string>
     <string name="title_pref_shortcut_two_step_down_right">سحب لأسفل ثم لليمين</string>
     <string name="title_pref_shortcut_two_step_down_left">سحب لأسفل ثم لليسار</string>
+    <string name="title_pref_sergany_sounds">أصوات سرجاني</string>
+    <string name="summary_pref_sergany_sounds">استخدام أصوات سرجاني القصيرة للتنقل والتركيز والنقر والقوائم بدلاً من أصوات TalkBack</string>
