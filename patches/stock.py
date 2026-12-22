@@ -18,4 +18,10 @@ packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
 packaging.apply(root)
 
-print('patched: packaging only, no feature code')
+# This build exists to report why the service will not start, so it also records crashes.
+diag_spec = importlib.util.spec_from_file_location('fork_diagnostics', here / 'diagnostics.py')
+diagnostics = importlib.util.module_from_spec(diag_spec)
+diag_spec.loader.exec_module(diagnostics)
+diagnostics.apply(root, here)
+
+print('patched: packaging and crash recording, no feature code')
