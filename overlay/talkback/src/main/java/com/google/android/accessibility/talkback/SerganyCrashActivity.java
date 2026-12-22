@@ -3,7 +3,7 @@ package com.google.android.accessibility.talkback;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.ActivityManager.ApplicationExitInfo;
+import android.app.ApplicationExitInfo;
 import android.app.AppOpsManager;
 import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
@@ -198,6 +198,8 @@ public class SerganyCrashActivity extends Activity {
           .append(info.getReason())
           .append(' ')
           .append(reasonName(info.getReason()))
+          .append(", pid ")
+          .append(info.getPid())
           .append(", status ")
           .append(info.getStatus())
           .append(", at ")
@@ -233,6 +235,8 @@ public class SerganyCrashActivity extends Activity {
         return "USER_REQUESTED";
       case ApplicationExitInfo.REASON_USER_STOPPED:
         return "USER_STOPPED";
+      case ApplicationExitInfo.REASON_DEPENDENCY_DIED:
+        return "DEPENDENCY_DIED";
       case ApplicationExitInfo.REASON_OTHER:
         return "OTHER";
       case ApplicationExitInfo.REASON_UNKNOWN:
