@@ -28,6 +28,13 @@ def sub(path, old, new):
     assert old in s, 'pattern missing in %s: %r' % (path, old[:80])
     p.write_text(s.replace(old, new, 1), encoding='utf-8')
 
+def write_new(path, content):
+    """Adds a file that the upstream tree does not have."""
+    p = root / path
+    assert not p.exists(), 'file already exists: %s' % path
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding='utf-8')
+
 
 # ---------------------------------------------------------------- packaging
 
@@ -488,4 +495,463 @@ sub(CONTROLLER,
     '  }\n\n'
     '  public boolean isFingerprintGestureAssigned(int fingerprintGestureId) {')
 
-print('patched: packaging + list browsing + rotor + two-step gestures + settings section')
+# The two new files, kept here so the build fetches one script and nothing else.
+# Raw strings: the backslash escapes in the Java stay Java's, not Python's.
+RULE_SPLIT_READING_JAVA = r'''/*
+ * Copyright (C) 2026 The Sergany fork of TalkBack
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.android.accessibility.talkback.menurules;
+
+import static com.google.android.accessibility.utils.Performance.EVENT_ID_UNTRACKED;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.TextUtils;
+import android.view.Menu;
+import android.view.MenuItem;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
+import com.google.android.accessibility.talkback.Feedback;
+import com.google.android.accessibility.talkback.Pipeline;
+import com.google.android.accessibility.talkback.R;
+import com.google.android.accessibility.talkback.contextmenu.ContextMenu;
+import com.google.android.accessibility.talkback.contextmenu.ContextMenuItem;
+import com.google.android.accessibility.talkback.contextmenu.OnContextMenuItemClickListener;
+import com.google.android.accessibility.utils.AccessibilityNodeInfoUtils;
+import com.google.android.accessibility.utils.SharedPreferencesUtils;
+import com.google.android.accessibility.utils.output.SpeechController;
+import com.google.android.accessibility.utils.output.SpeechController.SpeakOptions;
+import java.text.BreakIterator;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Split reading: the focused text is cut into pieces and every piece is one item in a submenu, so
+ * the text can be heard a piece at a time, by paragraph, by sentence, by word or by character.
+ *
+ * <p>Nothing here runs on the focus path. The text is split only when the TalkBack menu is opened
+ * on a node, and a piece is spoken only when its item is activated.
+ */
+public class RuleSplitReading extends NodeMenuRule {
+
+  /** How the text is cut. The stored preference holds one of these values. */
+  private static final int MODE_PARAGRAPH = 0;
+
+  private static final int MODE_SENTENCE = 1;
+  private static final int MODE_WORD = 2;
+  private static final int MODE_CHARACTER = 3;
+
+  private static final int[] MODE_LABELS = {
+    R.string.sergany_split_by_paragraph,
+    R.string.sergany_split_by_sentence,
+    R.string.sergany_split_by_word,
+    R.string.sergany_split_by_character,
+  };
+
+  /** Item ids: the four mode items first, then one item per piece. */
+  private static final int ITEM_ID_MODE_BASE = 100;
+
+  private static final int ITEM_ID_PIECE_BASE = 1000;
+
+  /** A very long node would build a very long menu; this keeps the menu usable. */
+  private static final int MAX_PIECES = 200;
+
+  private final Pipeline.FeedbackReturner pipeline;
+
+  public RuleSplitReading(Pipeline.FeedbackReturner pipeline) {
+    super(R.string.pref_sergany_split_reading_key, R.bool.pref_sergany_split_reading_default);
+    this.pipeline = pipeline;
+  }
+
+  @Override
+  public boolean accept(Context context, AccessibilityNodeInfoCompat node) {
+    return !TextUtils.isEmpty(getFocusText(node, /* includeAncestors= */ false));
+  }
+
+  @Override
+  public List<ContextMenuItem> getMenuItemsForNode(
+      Context context, AccessibilityNodeInfoCompat node, boolean includeAncestors) {
+    List<ContextMenuItem> items = new ArrayList<>();
+    String text = getFocusText(node, includeAncestors);
+    if (TextUtils.isEmpty(text)) {
+      return items;
+    }
+
+    int mode = getMode(context);
+    for (int i = 0; i < MODE_LABELS.length; i++) {
+      ContextMenuItem item =
+          ContextMenu.createMenuItem(
+              context, Menu.NONE, ITEM_ID_MODE_BASE + i, i, context.getString(MODE_LABELS[i]));
+      item.setCheckable(true);
+      item.setChecked(i == mode);
+      item.setSkipRefocusEvents(true);
+      item.setSkipWindowEvents(true);
+      item.setOnMenuItemClickListener(new ModeClickListener(context, pipeline, i));
+      items.add(item);
+    }
+
+    List<String> pieces = split(text, mode);
+    for (int i = 0; i < pieces.size(); i++) {
+      String piece = pieces.get(i);
+      ContextMenuItem item =
+          ContextMenu.createMenuItem(
+              context,
+              Menu.NONE,
+              ITEM_ID_PIECE_BASE + i,
+              ITEM_ID_MODE_BASE + MODE_LABELS.length + i,
+              piece);
+      item.setSkipRefocusEvents(true);
+      item.setSkipWindowEvents(true);
+      item.setOnMenuItemClickListener(new SpeakClickListener(pipeline, piece));
+      items.add(item);
+    }
+    return items;
+  }
+
+  @Override
+  public CharSequence getUserFriendlyMenuName(Context context) {
+    return context.getString(R.string.title_sergany_split_reading);
+  }
+
+  /**
+   * The focused text, or the empty string when the node has none. When asked, a node without text
+   * of its own is read from its nearest ancestor that has text, so a focus on a container still
+   * reads the words inside it.
+   */
+  private static String getFocusText(AccessibilityNodeInfoCompat node, boolean includeAncestors) {
+    AccessibilityNodeInfoCompat current = node;
+    while (current != null) {
+      CharSequence text = AccessibilityNodeInfoUtils.getNodeText(current);
+      if (text != null && text.toString().trim().length() > 0) {
+        return text.toString().trim();
+      }
+      current = includeAncestors ? current.getParent() : null;
+    }
+    return "";
+  }
+
+  private static int getMode(Context context) {
+    SharedPreferences prefs = SharedPreferencesUtils.getSharedPreferences(context);
+    int mode =
+        prefs.getInt(context.getString(R.string.pref_sergany_split_mode_key), MODE_SENTENCE);
+    return (mode >= 0 && mode < MODE_LABELS.length) ? mode : MODE_SENTENCE;
+  }
+
+  private static List<String> split(String text, int mode) {
+    switch (mode) {
+      case MODE_PARAGRAPH:
+        return splitParagraphs(text);
+      case MODE_WORD:
+        return splitByBreaks(text, BreakIterator.getWordInstance(), /* wordsOnly= */ true);
+      case MODE_CHARACTER:
+        return splitByBreaks(text, BreakIterator.getCharacterInstance(), /* wordsOnly= */ false);
+      case MODE_SENTENCE:
+      default:
+        return splitSentences(text);
+    }
+  }
+
+  private static List<String> splitParagraphs(String text) {
+    List<String> pieces = new ArrayList<>();
+    for (String paragraph : text.split("[\\r\\n]+")) {
+      String piece = paragraph.trim();
+      if (piece.isEmpty()) {
+        continue;
+      }
+      pieces.add(piece);
+      if (pieces.size() >= MAX_PIECES) {
+        break;
+      }
+    }
+    return pieces;
+  }
+
+  /**
+   * Cuts the text after sentence-ending punctuation, keeping the punctuation with its sentence.
+   * Punctuation-only tokens are dropped, so a word list is words, not spaces and commas.
+   */
+  private static List<String> splitByBreaks(String text, BreakIterator iterator, boolean wordsOnly) {
+    List<String> pieces = new ArrayList<>();
+    iterator.setText(text);
+    int start = iterator.first();
+    for (int end = iterator.next(); end != BreakIterator.DONE; start = end, end = iterator.next()) {
+      String piece = text.substring(start, end).trim();
+      if (piece.isEmpty()) {
+        continue;
+      }
+      if (wordsOnly && !hasLetterOrDigit(piece)) {
+        continue;
+      }
+      pieces.add(piece);
+      if (pieces.size() >= MAX_PIECES) {
+        break;
+      }
+    }
+    return pieces;
+  }
+
+  private static List<String> splitSentences(String text) {
+    List<String> pieces = new ArrayList<>();
+    StringBuilder current = new StringBuilder();
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '\n' || c == '\r') {
+        addPiece(pieces, current);
+        continue;
+      }
+      current.append(c);
+      if (isSentenceEnd(c)) {
+        while (i + 1 < text.length() && isClosingMark(text.charAt(i + 1))) {
+          current.append(text.charAt(++i));
+        }
+        addPiece(pieces, current);
+      }
+      if (pieces.size() >= MAX_PIECES) {
+        break;
+      }
+    }
+    addPiece(pieces, current);
+    return pieces;
+  }
+
+  private static void addPiece(List<String> pieces, StringBuilder current) {
+    String piece = current.toString().trim();
+    current.setLength(0);
+    if (!piece.isEmpty() && pieces.size() < MAX_PIECES) {
+      pieces.add(piece);
+    }
+  }
+
+  private static boolean isSentenceEnd(char c) {
+    switch (c) {
+      case '.':
+      case '!':
+      case '?':
+      case '\u061F': // Arabic question mark
+      case '\u06D4': // Arabic full stop
+      case '\u3002': // ideographic full stop
+      case '\uFF01': // fullwidth exclamation mark
+      case '\uFF1F': // fullwidth question mark
+      case '\u2026': // ellipsis
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private static boolean isClosingMark(char c) {
+    switch (c) {
+      case '"':
+      case '\'':
+      case ')':
+      case ']':
+      case '\u00BB': // right guillemet
+      case '\u201D': // right double quote
+      case '\u2019': // right single quote
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private static boolean hasLetterOrDigit(String piece) {
+    for (int i = 0; i < piece.length(); i++) {
+      if (Character.isLetterOrDigit(piece.charAt(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static SpeakOptions speakOptions() {
+    return SpeakOptions.create()
+        .setQueueMode(SpeechController.QUEUE_MODE_INTERRUPT_AND_UNINTERRUPTIBLE_BY_NEW_SPEECH);
+  }
+
+  /** Speaks one piece of the text. */
+  private static class SpeakClickListener implements OnContextMenuItemClickListener {
+    private final Pipeline.FeedbackReturner pipeline;
+    private final String piece;
+
+    SpeakClickListener(Pipeline.FeedbackReturner pipeline, String piece) {
+      this.pipeline = pipeline;
+      this.piece = piece;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      return pipeline.returnFeedback(EVENT_ID_UNTRACKED, Feedback.speech(piece, speakOptions()));
+    }
+  }
+
+  /** Switches how the text is cut, and says which way it now cuts. */
+  private static class ModeClickListener implements OnContextMenuItemClickListener {
+    private final Context context;
+    private final Pipeline.FeedbackReturner pipeline;
+    private final int mode;
+
+    ModeClickListener(Context context, Pipeline.FeedbackReturner pipeline, int mode) {
+      this.context = context;
+      this.pipeline = pipeline;
+      this.mode = mode;
+    }
+
+    @Override
+    public boolean onMenuItemClick(MenuItem item) {
+      SharedPreferencesUtils.getSharedPreferences(context)
+          .edit()
+          .putInt(context.getString(R.string.pref_sergany_split_mode_key), mode)
+          .apply();
+      CharSequence message =
+          context.getString(R.string.sergany_split_mode_set, context.getString(MODE_LABELS[mode]))
+              + " "
+              + context.getString(R.string.sergany_split_mode_hint);
+      return pipeline.returnFeedback(EVENT_ID_UNTRACKED, Feedback.speech(message, speakOptions()));
+    }
+  }
+}
+'''
+
+SERGANY_STRINGS_AR = r'''<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Arabic for the strings this fork adds. They live in their own file so the upstream
+  translations stay untouched: redefining one of TalkBack's own names here would be a
+  duplicate resource in the same configuration and would fail the build.
+-->
+<resources>
+    <string name="title_pref_sergany_category">ميزات سرجاني</string>
+
+    <string name="title_pref_sergany_list_browsing">تصفح القوائم</string>
+    <string name="summary_pref_sergany_list_browsing">اعرض كل عنصر على الشاشة في قائمة واحدة، واكتب لتصفية القائمة، ثم انتقل إلى أي عنصر</string>
+
+    <string name="title_pref_sergany_rotor">إيماءات دقة القراءة</string>
+    <string name="summary_pref_sergany_rotor">السحب بثلاثة أصابع لليسار أو لليمين يغيّر وحدة التنقل: حرف، ثم كلمة، ثم سطر</string>
+
+    <string name="title_pref_sergany_two_step">الإيماءات المزدوجة</string>
+    <string name="summary_pref_sergany_two_step">اجمع إيماءتين في إجراء واحد، مثل السحب لأعلى ثم لليمين. لا يوجد أي تأخير قبل أن تُسند إيماءة مزدوجة من الإعدادات</string>
+
+    <string name="title_pref_sergany_split_reading">القراءة المجزأة</string>
+    <string name="summary_pref_sergany_split_reading">استمع إلى النص الذي عليه التركيز على أجزاء: بالفقرة أو بالجملة أو بالكلمة أو بالحرف. افتحها من قائمة توك باك</string>
+
+    <string name="title_sergany_split_reading">القراءة المجزأة</string>
+    <string name="sergany_split_by_paragraph">بالفقرة</string>
+    <string name="sergany_split_by_sentence">بالجملة</string>
+    <string name="sergany_split_by_word">بالكلمة</string>
+    <string name="sergany_split_by_character">بالحرف</string>
+    <string name="sergany_split_mode_set">القراءة المجزأة: %1$s.</string>
+    <string name="sergany_split_mode_hint">افتح القراءة المجزأة مرة أخرى لتستمع إلى النص مقسّمًا بهذه الطريقة.</string>
+</resources>
+'''
+
+# ------------------------------------------------ feature 4: split reading
+#
+# The focused text cut into pieces, one menu item per piece: by paragraph, by sentence, by word
+# or by character. Reading a long message a sentence at a time, or checking a number character by
+# character, without hunting for a cursor. Nothing runs on the focus path: the text is split when
+# the TalkBack menu opens on a node, and a piece is spoken only when its item is activated.
+
+MENURULES = 'talkback/src/main/java/com/google/android/accessibility/talkback/menurules/'
+
+write_new(MENURULES + 'RuleSplitReading.java', RULE_SPLIT_READING_JAVA)
+write_new(
+    'talkback/src/main/res/values-ar/sergany_strings.xml', SERGANY_STRINGS_AR)
+
+sub('talkback/src/main/res/values/integers.xml',
+    '    <item name="text_formatting" type="id" />',
+    '    <item name="text_formatting" type="id" />\n'
+    '    <item name="split_reading_menu" type="id" />')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '    RULE_SUMMARIZE_VIEW(R.id.summarize_view_menu);',
+    '    RULE_SUMMARIZE_VIEW(R.id.summarize_view_menu),\n'
+    '    RULE_SPLIT_READING(R.id.split_reading_menu);')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '  private final NodeMenuRule ruleScreenOverview;',
+    '  private final NodeMenuRule ruleScreenOverview;\n'
+    '  private final NodeMenuRule ruleSplitReading;')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '    ruleScreenOverview = new RuleScreenOverview(pipeline, analytics);',
+    '    ruleScreenOverview = new RuleScreenOverview(pipeline, analytics);\n'
+    '    ruleSplitReading = new RuleSplitReading(pipeline);')
+
+sub(MENURULES + 'NodeMenuRuleCreator.java',
+    '      case RULE_SUMMARIZE_VIEW -> ruleScreenOverview;',
+    '      case RULE_SUMMARIZE_VIEW -> ruleScreenOverview;\n'
+    '      case RULE_SPLIT_READING -> ruleSplitReading;')
+
+sub('talkback/src/main/java/com/google/android/accessibility/talkback/contextmenu/'
+    'TalkbackMenuProcessor.java',
+    '    // Navigation\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.granularity_menu, R.string.title_granularity, ORDER_NAVIGATION);',
+    '    // Navigation\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.granularity_menu, R.string.title_granularity, ORDER_NAVIGATION);\n'
+    '    // Split reading\n'
+    '    addItemOrSubMenuForCurrentNode(\n'
+    '        menu, R.id.split_reading_menu, R.string.title_sergany_split_reading,\n'
+    '        ORDER_NAVIGATION);')
+
+# It is a reading tool, not an action of the node, so it stays out of the spoken action hints.
+sub(MENURULES + 'NodeMenuRuleProcessor.java',
+    '      if (rule == MenuRules.RULE_GRANULARITY\n'
+    '          || rule == MenuRules.RULE_IMAGE_CAPTION',
+    '      if (rule == MenuRules.RULE_GRANULARITY\n'
+    '          || rule == MenuRules.RULE_SPLIT_READING\n'
+    '          || rule == MenuRules.RULE_IMAGE_CAPTION')
+
+sub(STRINGS,
+    '  <string name="pref_sergany_two_step_key">pref_sergany_two_step_key</string>',
+    '  <string name="pref_sergany_two_step_key">pref_sergany_two_step_key</string>\n'
+    '  <string name="title_pref_sergany_split_reading">Split reading</string>\n'
+    '  <string name="summary_pref_sergany_split_reading">Hear the focused text in pieces: by paragraph, by sentence, by word or by character. Open Split reading from the TalkBack menu</string>\n'
+    '  <string name="pref_sergany_split_reading_key">pref_sergany_split_reading_key</string>\n'
+    '  <string name="pref_sergany_split_mode_key">pref_sergany_split_mode_key</string>\n'
+    '  <string name="title_sergany_split_reading">Split reading</string>\n'
+    '  <string name="sergany_split_by_paragraph">By paragraph</string>\n'
+    '  <string name="sergany_split_by_sentence">By sentence</string>\n'
+    '  <string name="sergany_split_by_word">By word</string>\n'
+    '  <string name="sergany_split_by_character">By character</string>\n'
+    '  <string name="sergany_split_mode_set">Split reading: %1$s.</string>\n'
+    '  <string name="sergany_split_mode_hint">Open Split reading again to hear the text split this way.</string>')
+
+sub('talkback/src/main/res/values/bools.xml',
+    '    <bool name="pref_sergany_two_step_default">true</bool>',
+    '    <bool name="pref_sergany_two_step_default">true</bool>\n'
+    '    <bool name="pref_sergany_split_reading_default">true</bool>')
+
+sub('talkback/src/main/res/xml/advanced_preferences.xml',
+    '    <com.google.android.accessibility.material.preference.AccessibilitySuiteSwitchPreference\n'
+    '        android:defaultValue="@bool/pref_sergany_two_step_default"\n'
+    '        android:key="@string/pref_sergany_two_step_key"\n'
+    '        android:summary="@string/summary_pref_sergany_two_step"\n'
+    '        android:title="@string/title_pref_sergany_two_step" />\n',
+    '    <com.google.android.accessibility.material.preference.AccessibilitySuiteSwitchPreference\n'
+    '        android:defaultValue="@bool/pref_sergany_two_step_default"\n'
+    '        android:key="@string/pref_sergany_two_step_key"\n'
+    '        android:summary="@string/summary_pref_sergany_two_step"\n'
+    '        android:title="@string/title_pref_sergany_two_step" />\n'
+    '    <com.google.android.accessibility.material.preference.AccessibilitySuiteSwitchPreference\n'
+    '        android:defaultValue="@bool/pref_sergany_split_reading_default"\n'
+    '        android:key="@string/pref_sergany_split_reading_key"\n'
+    '        android:summary="@string/summary_pref_sergany_split_reading"\n'
+    '        android:title="@string/title_pref_sergany_split_reading" />\n')
+
+
+print(
+    'patched: packaging + list browsing + rotor + two-step gestures + split reading'
+    ' + settings section')
