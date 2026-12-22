@@ -1194,6 +1194,46 @@ for _path, _kind, _name, _old, _new in RENAMES:
         replace_in_string(_path, _name, _old, _new)
 
 
+# The English regional resources carry their own copies of the same labels, so the same plain
+# wording goes into each of them. Other languages keep Google's own translations; rewriting those
+# by machine would read worse than leaving them, and he reads Arabic.
+def try_set_string(path, name, value):
+    try:
+        set_string(path, name, value)
+        return True
+    except AssertionError:
+        return False
+
+
+def try_replace_in_string(path, name, old, new):
+    try:
+        replace_in_string(path, name, old, new)
+        return True
+    except AssertionError:
+        return False
+
+
+ENGLISH_LOCALES = [
+    'talkback/src/main/res/values-en-rAU/strings.xml',
+    'talkback/src/main/res/values-en-rGB/strings.xml',
+    'talkback/src/main/res/values-en-rIN/strings.xml',
+]
+
+for _locale in ENGLISH_LOCALES:
+    for _path, _kind, _name, _old, _new in RENAMES:
+        if _path != EN_STRINGS:
+            continue
+        if _kind == 'set':
+            try_set_string(_locale, _name, _new)
+        elif _kind == 'sentence':
+            try:
+                replace_sentence(_locale, _name, _old, _new)
+            except AssertionError:
+                pass
+        else:
+            try_replace_in_string(_locale, _name, _old, _new)
+
+
 # ------------------------------------------------- feature 5: the tools menu
 #
 # One menu, "Sergany tools", on the focused text: clear the field, copy, add to the clipboard,
