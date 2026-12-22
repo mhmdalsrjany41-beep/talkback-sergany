@@ -9,6 +9,7 @@ Every edit is an exact replacement with an assertion, so a moved upstream line f
 instead of shipping a half-patched tree. Nothing here runs on the device.
 """
 
+import importlib.util
 import pathlib
 import re
 
@@ -869,6 +870,87 @@ sub('talkback/src/main/res/xml/advanced_preferences.xml',
     '        android:key="@string/pref_sergany_tools_key"\n'
     '        android:summary="@string/summary_pref_sergany_tools"\n'
     '        android:title="@string/title_pref_sergany_tools" />\n')
+# ------------------------------------------------------------- feature 6: earcons
+#
+# The fork's own earcon set: short, dry sounds generated from tools/earcons.py, played through the
+# one place TalkBack already sends every earcon to, FeedbackController.playAuditory. The setting
+# picks the fork's set or TalkBack's original one; nothing else about playback changes.
+
+FEEDBACK_CONTROLLER = (
+    'utils/src/main/java/com/google/android/accessibility/utils/output/FeedbackController.java')
+
+sub(FEEDBACK_CONTROLLER,
+    'import com.google.android.accessibility.utils.R;',
+    'import com.google.android.accessibility.utils.R;\n'
+    'import com.google.android.accessibility.utils.SharedPreferencesUtils;')
+
+sub(FEEDBACK_CONTROLLER,
+    '  /** Map from the resource IDs of loaded sounds to SoundPool sound IDs. */\n'
+    '  private final SparseIntArray mSoundIds = new SparseIntArray();',
+    '  /** Map from the resource IDs of loaded sounds to SoundPool sound IDs. */\n'
+    '  private final SparseIntArray mSoundIds = new SparseIntArray();\n\n'
+    '  /** Preference that selects the fork earcons over TalkBack ones. */\n'
+    '  private static final String SERGANY_SOUNDS_KEY = "pref_sergany_sounds_key";\n\n'
+    '  /** TalkBack earcon to the fork replacement, filled the first time each one plays. */\n'
+    '  private final SparseIntArray mSerganySounds = new SparseIntArray();')
+
+sub(FEEDBACK_CONTROLLER,
+    '    if (!mAuditoryEnabled || resId == 0) {\n'
+    '      return;\n'
+    '    }\n'
+    '    LogUtils.v(TAG, "playAuditory() resId=%d eventId=%s", resId, eventId);',
+    '    if (!mAuditoryEnabled || resId == 0) {\n'
+    '      return;\n'
+    '    }\n'
+    '    resId = serganySound(resId);\n'
+    '    LogUtils.v(TAG, "playAuditory() resId=%d eventId=%s", resId, eventId);')
+
+sub(FEEDBACK_CONTROLLER,
+    '  /** Interrupts all ongoing feedback. */',
+    '  /**\n'
+    '   * Returns the fork earcon for a TalkBack one, or the same id when the fork set is off or the\n'
+    '   * sound has no replacement. The answer is cached, so a play costs one lookup.\n'
+    '   */\n'
+    '  private int serganySound(int resId) {\n'
+    '    if (!SharedPreferencesUtils.getSharedPreferences(mContext)\n'
+    '        .getBoolean(SERGANY_SOUNDS_KEY, true)) {\n'
+    '      return resId;\n'
+    '    }\n'
+    '    int known = mSerganySounds.get(resId, -1);\n'
+    '    if (known != -1) {\n'
+    '      return known;\n'
+    '    }\n'
+    '    int replacement = resId;\n'
+    '    try {\n'
+    '      String name = mResources.getResourceEntryName(resId);\n'
+    '      int candidate =\n'
+    '          mResources.getIdentifier("sergany_" + name, "raw", mContext.getPackageName());\n'
+    '      if (candidate != 0) {\n'
+    '        replacement = candidate;\n'
+    '      }\n'
+    '    } catch (Resources.NotFoundException notFound) {\n'
+    '      // A sound with no entry name keeps its own file.\n'
+    '    }\n'
+    '    mSerganySounds.put(resId, replacement);\n'
+    '    return replacement;\n'
+    '  }\n\n'
+    '  /** Interrupts all ongoing feedback. */')
+
+# The earcon files come from the generator, so the set is readable source rather than binaries.
+_spec = importlib.util.spec_from_file_location('fork_earcons', fork / 'tools' / 'earcons.py')
+_earcons = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_earcons)
+_earcons.generate(root / 'talkback/src/main/res/raw')
+
+sub('talkback/src/main/res/xml/advanced_preferences.xml',
+    '        android:title="@string/title_pref_sergany_tools" />\n',
+    '        android:title="@string/title_pref_sergany_tools" />\n'
+    '    <com.google.android.accessibility.material.preference.AccessibilitySuiteSwitchPreference\n'
+    '        android:defaultValue="@bool/pref_sergany_sounds_default"\n'
+    '        android:key="@string/pref_sergany_sounds_key"\n'
+    '        android:summary="@string/summary_pref_sergany_sounds"\n'
+    '        android:title="@string/title_pref_sergany_sounds" />\n')
+
 # The files the fork adds, then the strings every feature above refers to.
 copy_overlay()
 append_strings('talkback/src/main/res/values/strings.xml', 'strings-en.xml')
