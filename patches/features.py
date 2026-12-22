@@ -881,6 +881,11 @@ FEEDBACK_CONTROLLER = (
     'utils/src/main/java/com/google/android/accessibility/utils/output/FeedbackController.java')
 
 sub(FEEDBACK_CONTROLLER,
+    'import java.util.HashMap;',
+    'import java.util.HashMap;\n'
+    'import java.util.Map;')
+
+sub(FEEDBACK_CONTROLLER,
     'import com.google.android.accessibility.utils.R;',
     'import com.google.android.accessibility.utils.R;\n'
     'import com.google.android.accessibility.utils.SharedPreferencesUtils;')
@@ -890,6 +895,21 @@ sub(FEEDBACK_CONTROLLER,
     '  private final SparseIntArray mSoundIds = new SparseIntArray();',
     '  /** Map from the resource IDs of loaded sounds to SoundPool sound IDs. */\n'
     '  private final SparseIntArray mSoundIds = new SparseIntArray();\n\n'
+    '  /** TalkBack earcon name to the fork file that replaces it. */\n'
+    '  private static final Map<String, String> SERGANY_SOUND_NAMES =\n'
+    '      new HashMap<String, String>() {\n'
+    '        {\n'
+    '          put("focus", "focus");\n'
+    '          put("focus_actionable", "focus");\n'
+    '          put("tick", "activate");\n'
+    '          put("long_clicked", "toggle");\n'
+    '          put("view_entered", "list_start");\n'
+    '          put("complete", "list_end");\n'
+    '          put("typo", "error");\n'
+    '          put("gesture_begin", "edge");\n'
+    '          put("gesture_end", "edge");\n'
+    '        }\n'
+    '      };\n\n'
     '  /** Preference that selects the fork earcons over TalkBack ones. */\n'
     '  private static final String SERGANY_SOUNDS_KEY = "pref_sergany_sounds_key";\n\n'
     '  /** TalkBack earcon to the fork replacement, filled the first time each one plays. */\n'
@@ -924,8 +944,12 @@ sub(FEEDBACK_CONTROLLER,
     '    int replacement = resId;\n'
     '    try {\n'
     '      String name = mResources.getResourceEntryName(resId);\n'
+    '      String forkName = SERGANY_SOUND_NAMES.get(name);\n'
     '      int candidate =\n'
-    '          mResources.getIdentifier("sergany_" + name, "raw", mContext.getPackageName());\n'
+    '          mResources.getIdentifier(\n'
+    '              "sergany_" + (forkName == null ? name : forkName),\n'
+    '              "raw",\n'
+    '              mContext.getPackageName());\n'
     '      if (candidate != 0) {\n'
     '        replacement = candidate;\n'
     '      }\n'
