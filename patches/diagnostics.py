@@ -75,8 +75,19 @@ def apply(root, fork):
         '    SerganyCrashLog.install(base);\n'
         '  }\n')
 
-    # The breadcrumb: one line each time the service is created or connected, so the screen can say
-    # whether Android ever started it. This file is in the same package, so no import is needed.
+    # The breadcrumb: one line each time the service is loaded, created or connected, so the screen
+    # can say whether Android ever started it, and whether it got as far as onCreate. This file is in
+    # the same package, so no import is needed.
+    sub(TALKBACK_SERVICE,
+        'public class TalkBackService extends AccessibilityServiceCompat\n'
+        '    implements Thread.UncaughtExceptionHandler, SpeechController.Delegate {\n',
+        'public class TalkBackService extends AccessibilityServiceCompat\n'
+        '    implements Thread.UncaughtExceptionHandler, SpeechController.Delegate {\n\n'
+        '  static {\n'
+        '    // Runs before any Context exists, so it is the earliest thing the service can say.\n'
+        '    SerganyCrashLog.noteServiceEventStatic("service class loaded");\n'
+        '  }\n')
+
     sub(TALKBACK_SERVICE,
         '  public void onCreate() {\n'
         '    bootReceiver = new BootReceiver();\n',
