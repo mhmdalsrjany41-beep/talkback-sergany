@@ -1,0 +1,70 @@
+"""The packaging edits every build of the fork needs, whatever features it carries.
+
+Two builds share this: the stock build, which carries the rename and nothing else, and the feature
+build. It renames the app, takes the version code from CI, and signs with the release key, so both
+install over each other and over the Play Store build.
+"""
+
+import pathlib
+
+
+def apply(root):
+    """Applies the packaging edits inside the upstream tree at root."""
+    root = pathlib.Path(root)
+
+    def sub(path, old, new):
+        p = root / path
+        s = p.read_text(encoding='utf-8')
+        assert old in s, 'pattern missing in %s: %r' % (path, old[:80])
+        p.write_text(s.replace(old, new, 1), encoding='utf-8')
+
+    sub('shared.gradle',
+        'talkbackApplicationId = "com.android.talkback"',
+        'talkbackApplicationId = "com.sergany.talkback"')
+
+    sub('talkback/src/main/res/values/strings.xml',
+        '>TalkBack_TfP<',
+        '>TalkBack Sergany<')
+
+    sub('gradle.properties',
+        'org.gradle.parallel=true',
+        'org.gradle.parallel=true\nkotlin.jvm.target.validation.mode=warning')
+
+    # Values are computed as plain variables first: a command expression such as
+    # "versionCode (expr).toInteger()" binds .toInteger() to the void result of the
+    # setter, which is a Groovy trap and broke the first build attempt.
+    sub('build.gradle',
+        "final BUILD_TIMESTAMP = new Date().format('yyyy_MM_dd_HHmm')",
+        "final BUILD_TIMESTAMP = new Date().format('yyyy_MM_dd_HHmm')\n"
+        'final TB_VERSION_CODE = (System.getenv("TB_VERSION_CODE") ?: "1").toInteger()\n'
+        'final TB_KEYSTORE = System.getenv("TB_KEYSTORE")\n'
+        'final TB_KEYSTORE_PASSWORD = System.getenv("TB_KEYSTORE_PASSWORD")\n'
+        'final TB_KEY_ALIAS = System.getenv("TB_KEY_ALIAS") ?: "talkback"\n'
+        'final TB_KEY_PASSWORD = System.getenv("TB_KEY_PASSWORD")')
+
+    sub('build.gradle',
+        '        applicationId talkbackApplicationId\n',
+        '        applicationId talkbackApplicationId\n'
+        '        versionCode TB_VERSION_CODE\n')
+
+    sub('build.gradle',
+        '    productFlavors {\n        phone {',
+        '    signingConfigs {\n'
+        '        release {\n'
+        '            if (TB_KEYSTORE) {\n'
+        '                storeFile file(TB_KEYSTORE)\n'
+        '                storePassword TB_KEYSTORE_PASSWORD\n'
+        '                keyAlias TB_KEY_ALIAS\n'
+        '                keyPassword TB_KEY_PASSWORD\n'
+        '            }\n'
+        '        }\n'
+        '    }\n\n'
+        '    buildTypes {\n'
+        '        release {\n'
+        '            if (TB_KEYSTORE) {\n'
+        '                signingConfig signingConfigs.release\n'
+        '            }\n'
+        '            minifyEnabled false\n'
+        '        }\n'
+        '    }\n\n'
+        '    productFlavors {\n        phone {')
